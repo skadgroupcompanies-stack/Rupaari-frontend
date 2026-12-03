@@ -10,7 +10,7 @@ import Crumbs from "./Crumbs";
 import { Icon } from "./Icon";
 import { AddressBlock, PaymentSummary, Thumb } from "./OrderParts";
 import { useOrders } from "./useOrders";
-
+import { hasWhatsApp, orderForShop, waLink } from "@/lib/whatsapp";
 export default function OrderConfirmation() {
   const id = useSearchParams().get("order");
   const { orders, ready } = useOrders();
@@ -86,6 +86,11 @@ export default function OrderConfirmation() {
             </section>
           </div>
           <PaymentSummary o={o} confirm>
+            {hasWhatsApp && (
+  <a href={waLink(orderForShop(o))} target="_blank" rel="noopener noreferrer" className="btn btn-secondary w-full">
+    Send order on WhatsApp
+  </a>
+)}
             <Link href={`/account/track?order=${o.id}`} className="btn w-full">Track order</Link>
             <Link href="/collections" className="rp-link od-cont">Continue shopping</Link>
           </PaymentSummary>

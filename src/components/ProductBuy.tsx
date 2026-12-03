@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Icon } from "./Icon";
 import { useStore } from "./StoreProvider";
@@ -9,11 +8,15 @@ import WishlistButton from "./WishlistButton";
 import { money } from "@/lib/products";
 import type { ShopInfo } from "@/lib/catalog";
 import type { ProductColour } from "@/lib/products";
-
+import { usePathname, useRouter } from "next/navigation";
+import { SITE_URL } from "@/lib/seo";
+import { hasWhatsApp, waLink } from "@/lib/whatsapp";
+import { BrandIcon } from "./BrandIcon";
 /** Size picker, Add to bag, Buy now, wishlist, share and a delivery check. Sarees have no size. */
 export default function ProductBuy({ id, name, sizes, inStock = true, shop, colours = [], colour = "", onColour }: { id: string; name: string; sizes: { label: string; available: boolean }[]; inStock?: boolean; shop: ShopInfo; colours?: ProductColour[]; colour?: string; onColour?: (name: string) => void }) {
   const { add } = useStore();
   const router = useRouter();
+  const path = usePathname();
   const [size, setSize] = useState("");
   const [err, setErr] = useState(false);
   const [pin, setPin] = useState("");
@@ -81,6 +84,16 @@ export default function ProductBuy({ id, name, sizes, inStock = true, shop, colo
         </button>
         <WishlistButton id={id} name={name} className="icon-btn" />
       </div>
+      {hasWhatsApp && (
+  <a
+    className="btn btn-secondary w-full"
+    target="_blank"
+    rel="noopener noreferrer"
+    href={waLink(`Hi RUPAARI, I'm interested in ${name}${picked ? `, colour ${picked.name}` : ""}${size ? `, size ${size}` : ""}.\n${SITE_URL}${path}`)}
+  >
+    <BrandIcon name="whatsapp" className="!h-[18px] !w-[18px]" /> Enquire on WhatsApp
+  </a>
+)}
       <p className="pv-stock" role="status">{shared ? "Link copied." : stockText}</p>
 
       <div className="pv-pin">

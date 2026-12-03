@@ -13,7 +13,7 @@ import PageTransition from "@/components/PageTransition";
 import Preloader from "@/components/Preloader";
 import SiteFooter from "@/components/SiteFooter";
 import SmoothScroll from "@/components/SmoothScroll";
-
+import WhatsAppButton from "@/components/WhatsAppButton";
 /** The storefront chrome (intro, curtain, header, footer, bag). The /admin back office renders bare, with its own shell. */
 export default function StoreChrome({ children }: { children: React.ReactNode }) {
   const path = usePathname() || "";
@@ -29,6 +29,7 @@ export default function StoreChrome({ children }: { children: React.ReactNode })
       <main id="main" key={`m-${cur}`}>{children}</main>
       <SiteFooter />
       <MobileNav />
+      <WhatsAppButton />
       <CookieBanner />
       <Analytics />
       <Fragment key={`b-${cur}`}><BagDrawer /></Fragment>

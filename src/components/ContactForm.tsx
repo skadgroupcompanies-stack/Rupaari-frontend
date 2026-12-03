@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "./Icon";
+import { hasWhatsApp, waLink } from "@/lib/whatsapp";
 
 type Field = "name" | "email" | "message";
 type Errors = Partial<Record<Field, string>>;
@@ -24,7 +25,7 @@ function FieldError({ id, message }: { id: string; message?: string }) {
 export default function ContactForm() {
   const form = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Errors>({});
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState(""); // holds the WhatsApp link after submit
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -38,7 +39,7 @@ export default function ContactForm() {
     if (!isEmail(email)) next.email = "Enter a valid email address.";
     if (message.length < 10) next.message = "Write at least 10 characters.";
     setErrors(next);
-    setSent(false);
+    setSent("");
 
     const firstBad = (["name", "email", "message"] as const).find((k) => next[k]);
     if (firstBad) {
@@ -46,8 +47,11 @@ export default function ContactForm() {
       if (el instanceof HTMLElement) el.focus();
       return;
     }
-    form.current?.reset();
-    setSent(true);
+
+    if (!hasWhatsApp) return;
+    const link = waLink(`Hi RUPAARI,\n\n${message}\n\nName: ${name}\nEmail: ${email}`);
+    window.open(link, "_blank", "noopener");
+    setSent(link);
   }
 
   return (
@@ -71,7 +75,10 @@ export default function ContactForm() {
       {sent && (
         <p className="note" role="status">
           <Icon name="check" />
-          <span>Thank you. This is a demo form, so no message was sent.</span>
+          <span>
+            Press send in WhatsApp to deliver your message.{" "}
+            <a href={sent} target="_blank" rel="noopener noreferrer" className="underline">WhatsApp didn’t open?</a>
+          </span>
         </p>
       )}
     </form>
