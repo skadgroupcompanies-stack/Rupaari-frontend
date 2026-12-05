@@ -31,7 +31,7 @@ export default function ProductGallery({ images, tone, name, badge }: { images: 
           {images.map((im, n) => (
             <li key={n}>
               <button type="button" className="pv-thumb" data-on={n === i} aria-label={`Show ${label(n)}`} aria-current={n === i} onClick={() => setI(n)}>
-                <span className="pv-thumb-img"><Media tone={tone} className="h-full w-full" sizes="96px" image={im.image} alt={im.alt} /></span>
+                <span className="pv-thumb-img"><Media tone={tone} fit="contain" className="h-full w-full" sizes="96px" image={im.image} alt={im.alt} /></span>
                 <span className="pv-thumb-l">{label(n)}</span>
               </button>
             </li>
@@ -40,7 +40,7 @@ export default function ProductGallery({ images, tone, name, badge }: { images: 
       )}
       <div className="pv-main">
         <div className="pv-frame">
-          <Media key={i} tone={tone} className="aspect-[4/5] w-full pv-fade" priority sizes="(min-width: 1024px) 50vw, 100vw" image={cur.image} alt={cur.alt || name} />
+          <Media key={i} tone={tone} fit="contain" className="aspect-[4/5] w-full pv-fade" priority sizes="(min-width: 1024px) 50vw, 100vw" image={cur.image} alt={cur.alt || name} />
           {badge && <span className="badge absolute left-4 top-4">{badge}</span>}
         </div>
         <div className="pv-count">

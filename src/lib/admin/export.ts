@@ -68,8 +68,8 @@ td.r,th.r{text-align:right}
   return true;
 };
 
-/** Read a file, shrink it and return a small JPEG data URL (keeps localStorage small). */
-export const compressImage = (file: File, max = 720): Promise<string> =>
+/** Read a file, limit its longest side and return a JPEG data URL. Larger values look sharper but fill localStorage faster. */
+export const compressImage = (file: File, max = 1600): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("read"));
@@ -81,8 +81,12 @@ export const compressImage = (file: File, max = 720): Promise<string> =>
         const c = document.createElement("canvas");
         c.width = Math.round(img.width * k);
         c.height = Math.round(img.height * k);
-        c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
-        resolve(c.toDataURL("image/jpeg", 0.72));
+        const ctx = c.getContext("2d");
+        if (ctx) {
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+        }
+        resolve(c.toDataURL("image/jpeg", 0.85));
       };
       img.src = String(reader.result);
     };

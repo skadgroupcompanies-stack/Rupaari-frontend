@@ -15,7 +15,7 @@ export default function CollectionProductCard({ product, priority = false, colou
       <div className="cpc-media">
         <Link href={href} aria-label={product.name} className="block h-full">
           <div className="zoom h-full overflow-hidden">
-            <Media tone={product.tone} className="h-full w-full" priority={priority} sizes="(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw" {...productSlot(product, colour)} />
+            <Media fit="contain" tone={product.tone} className="h-full w-full" priority={priority} sizes="(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 50vw" {...productSlot(product, colour)} />
           </div>
         </Link>
         {isNew && <span className="cpc-new">NEW</span>}
