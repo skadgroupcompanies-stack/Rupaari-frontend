@@ -17,7 +17,7 @@ interface Props {
   sizes?: string;
   priority?: boolean;
   className?: string;
-  /** "contain" shows the whole photo; "cover" fills the box and trims the edges */
+  /** "contain" shows the whole photo; "cover" fills the box and trims the edges. Left empty: tall photos are contained, others cover. */
   fit?: "cover" | "contain";
 }
 
@@ -26,11 +26,12 @@ interface Props {
  * If a video or photo file is missing or fails to load, it falls back automatically
  * (video, then poster photo, then woven art) so a missing file never shows a broken image.
  */
-export default function Media({ tone = "wine", image: imageProp, video: videoProp, poster: posterProp, alt: altProp, sizes = "100vw", priority = false, className = "", fit = "cover" }: Props) {
+export default function Media({ tone = "wine", image: imageProp, video: videoProp, poster: posterProp, alt: altProp, sizes = "100vw", priority = false, className = "", fit }: Props) {
   // Picks up replacements made in the admin (Site content); otherwise the built-in files are used.
   const { image, video, poster, alt = "" } = useSlot({ image: imageProp, video: videoProp, poster: posterProp, alt: altProp });
   const [videoFailed, setVideoFailed] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  const [tallSrc, setTallSrc] = useState<string | null>(null);
 
   if (video && !videoFailed) {
     return (
@@ -41,9 +42,10 @@ export default function Media({ tone = "wine", image: imageProp, video: videoPro
   }
   const src = image ?? (video ? poster : undefined);
   if (src && !imageFailed) {
+    const contain = fit ? fit === "contain" : tallSrc === src;
     return (
       <div className={`relative overflow-hidden ${className}`.trim()}>
-        <Image src={src} alt={alt} fill sizes={sizes} priority={priority} unoptimized={src.startsWith("http") || src.startsWith("data:")} className={fit === "contain" ? "object-contain" : "kb object-cover"} onError={() => setImageFailed(true)} />
+        <Image src={src} alt={alt} fill sizes={sizes} priority={priority} unoptimized={src.startsWith("http") || src.startsWith("data:")} className={contain ? "object-contain" : "kb object-cover"} onLoad={(e) => { const el = e.currentTarget; if (el.naturalHeight > el.naturalWidth * 1.2) setTallSrc(src); }} onError={() => setImageFailed(true)} />
       </div>
     );
   }
