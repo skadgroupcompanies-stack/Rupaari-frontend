@@ -1,6 +1,7 @@
 "use client";
 
-import "@/lib/catalog";
+import { catalogReady } from "@/lib/catalog";
+import { API_LIVE } from "@/lib/api";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { track } from "@/lib/analytics";
 import { getProduct, hasSizes } from "@/lib/products";
@@ -57,10 +58,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // Load saved bag + wishlist after mount (keeps server and client markup identical).
   useEffect(() => {
-    const savedBag = read<Line[]>(BAG_KEY, []).filter((l) => getProduct(l.id) && l.qty > 0);
-    setLines(savedBag);
-    setWish(read<string[]>(WISH_KEY, []).filter((id) => getProduct(id)));
-    setLoaded(true);
+    let cancelled = false;
+    (async () => {
+      // With the backend the catalogue arrives over the network: wait for it before dropping saved items that are no longer sold.
+      // If the server can't be reached, keep everything as saved rather than emptying the bag.
+      const known = API_LIVE ? await catalogReady() : true;
+      if (cancelled) return;
+      const keep = <T,>(list: T[], id: (x: T) => string, ok: (x: T) => boolean) => list.filter((x) => (known ? Boolean(getProduct(id(x))) && ok(x) : ok(x)));
+      setLines(keep(read<Line[]>(BAG_KEY, []), (l) => l.id, (l) => l.qty > 0));
+      setWish(keep(read<string[]>(WISH_KEY, []), (id) => id, () => true));
+      setLoaded(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
