@@ -1,7 +1,10 @@
-// Front-end demo accounts (this browser only). Replace these functions with real API calls when the backend exists.
-// NOTE: passwords are hashed with SHA-256 here only so they are never stored as plain text in the demo.
-// A real backend must use a slow salted hash (argon2/bcrypt) on the server, never in the browser.
-import { DEMO } from "./checkout";
+// Accounts. With NEXT_PUBLIC_API_URL set, sign-in, sign-up and password reset go to the RUPAARI backend
+// (phone number + SMS code + password; the backend keeps the login in httpOnly cookies).
+// Without it, the old browser-only demo accounts are used.
+// NOTE: demo passwords are hashed with SHA-256 only so they are never stored as plain text in the demo.
+import { API_LIVE, api } from "./api";
+import { DEMO, sendCode } from "./checkout";
+import { emptyIdent, type Ident } from "./identity";
 
 export interface User {
   name: string;
@@ -48,6 +51,45 @@ async function hash(id: string, password: string) {
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/* ---------- live backend ---------- */
+interface ApiUser {
+  id: string;
+  phone: string;
+  email: string | null;
+  full_name: string;
+}
+const EMAIL_MSG = "Please use your mobile number. Email sign-in isn't available yet.";
+const isEmailId = (id: string) => id.includes("@");
+const toUser = (u: ApiUser): User => ({ name: u.full_name?.trim() || "Customer", id: u.phone });
+const PROFILE_KEY = (id: string) => `rupaari.profile.${id}`;
+
+/** Starting value for the sign-in forms: the backend signs people in by mobile number, the demo by email. */
+export const authIdent = (): Ident => ({ ...emptyIdent(), mode: API_LIVE ? "phone" : "email" });
+
+/** Asks the backend to text a 6-digit code to the number. Used by sign-up and password reset. */
+export async function sendOtp(id: string): Promise<{ ok: boolean; message?: string }> {
+  if (!API_LIVE) return sendCode(id);
+  if (isEmailId(id)) return { ok: false, message: EMAIL_MSG };
+  const r = await api<{ status: string }>("/auth/otp/request", { method: "POST", body: { phone: id }, retry: false });
+  return r.ok ? { ok: true } : { ok: false, message: r.error.message };
+}
+
+/** Checks the saved sign-in against the server once per page load, so an expired login is not shown as signed in. */
+let synced = false;
+async function syncSession() {
+  if (synced || !API_LIVE || typeof window === "undefined") return;
+  synced = true;
+  if (!getSession()) return;
+  const r = await api<ApiUser>("/me");
+  if (r.ok) {
+    const u = toUser(r.data);
+    const remembered = !!localStorage.getItem(SESSION);
+    setSession(u, remembered);
+  } else if (r.error.status === 401 || r.error.status === 403) {
+    signOutLocal();
+  }
+}
+
 export const isPassword = (v: string) => v.length >= 8;
 
 export function getSession(): User | null {
@@ -68,7 +110,7 @@ function setSession(u: User, remember: boolean) {
   }
   window.dispatchEvent(new Event(SESSION_EVENT));
 }
-export function signOut() {
+function signOutLocal() {
   try {
     sessionStorage.removeItem(SESSION);
     localStorage.removeItem(SESSION);
@@ -77,10 +119,23 @@ export function signOut() {
   }
   window.dispatchEvent(new Event(SESSION_EVENT));
 }
+export function signOut() {
+  if (API_LIVE) void api("/auth/logout", { method: "POST", body: {}, retry: false });
+  signOutLocal();
+}
+if (typeof window !== "undefined") void syncSession();
 
-export const idTaken = (id: string) => readUsers().some((u) => u.id === id);
+/** Demo only. With the backend, the server says "already exists" when the account is created. */
+export const idTaken = (id: string) => !API_LIVE && readUsers().some((u) => u.id === id);
 
 export async function signIn(id: string, password: string, remember: boolean): Promise<{ ok: boolean; message?: string }> {
+  if (API_LIVE) {
+    if (isEmailId(id)) return { ok: false, message: EMAIL_MSG };
+    const r = await api<{ user: ApiUser }>("/auth/login", { method: "POST", body: { phone: id, password }, retry: false });
+    if (!r.ok) return { ok: false, message: r.error.status === 401 || r.error.status === 400 ? "Mobile number or password is incorrect." : r.error.message };
+    setSession(toUser(r.data.user), remember);
+    return { ok: true };
+  }
   if (!DEMO) return NOT_LIVE;
   await wait(500);
   const h = await hash(id, password);
@@ -90,8 +145,15 @@ export async function signIn(id: string, password: string, remember: boolean): P
   return { ok: true };
 }
 
-/** Called after the SMS code is verified. */
-export async function createAccount(name: string, id: string, password: string): Promise<{ ok: boolean; message?: string }> {
+/** Creates the account. With the backend, `otp` is the 6-digit code that was texted to the number. */
+export async function createAccount(name: string, id: string, password: string, otp = ""): Promise<{ ok: boolean; message?: string }> {
+  if (API_LIVE) {
+    if (isEmailId(id)) return { ok: false, message: EMAIL_MSG };
+    const r = await api<{ user: ApiUser }>("/auth/register", { method: "POST", body: { phone: id, otp, full_name: name, password }, retry: false });
+    if (!r.ok) return { ok: false, message: r.error.message };
+    setSession(toUser(r.data.user), true);
+    return { ok: true };
+  }
   if (!DEMO) return NOT_LIVE;
   if (idTaken(id)) return { ok: false, message: "An account with these details already exists. Try signing in." };
   const users = readUsers();
@@ -101,8 +163,13 @@ export async function createAccount(name: string, id: string, password: string):
   return { ok: true };
 }
 
-/** Called after the SMS code is verified. */
-export async function resetPassword(id: string, password: string): Promise<{ ok: boolean; message?: string }> {
+/** Sets a new password. With the backend, `otp` is the 6-digit code that was texted to the number. */
+export async function resetPassword(id: string, password: string, otp = ""): Promise<{ ok: boolean; message?: string }> {
+  if (API_LIVE) {
+    if (isEmailId(id)) return { ok: false, message: EMAIL_MSG };
+    const r = await api<{ status: string }>("/auth/password/reset", { method: "POST", body: { phone: id, otp, new_password: password }, retry: false });
+    return r.ok ? { ok: true } : { ok: false, message: r.error.message };
+  }
   if (!DEMO) return NOT_LIVE;
   const users = readUsers();
   const u = users.find((x) => x.id === id);
@@ -118,6 +185,7 @@ export async function resetPassword(id: string, password: string): Promise<{ ok:
  * Demo mode signs in as a guest so the flow can be reviewed.
  */
 export async function signInWithProvider(provider: Provider): Promise<{ ok: boolean; message?: string }> {
+  if (API_LIVE) return { ok: false, message: "Social sign-in isn't set up yet. Please use your mobile number." };
   if (!DEMO) return { ok: false, message: "Social sign-in isn't connected yet." };
   await wait(600);
   setSession({ name: "Guest", id: `guest@${provider}.demo` }, true);
@@ -128,12 +196,35 @@ export async function signInWithProvider(provider: Provider): Promise<{ ok: bool
 export const safeNext = (n: string | null, fallback = "/account") => (n && n.startsWith("/") && !n.startsWith("//") ? n : fallback);
 
 /* ---------- profile ---------- */
-export const getProfile = (id: string): Profile => readUsers().find((u) => u.id === id)?.profile ?? {};
-export const hasPassword = (id: string) => readUsers().some((u) => u.id === id);
+export const getProfile = (id: string): Profile => {
+  if (API_LIVE) {
+    try {
+      return JSON.parse(localStorage.getItem(PROFILE_KEY(id)) || "{}") as Profile;
+    } catch {
+      return {};
+    }
+  }
+  return readUsers().find((u) => u.id === id)?.profile ?? {};
+};
+/** The change-password box is hidden with the backend: it has no "change password" call yet (use Forgot password). */
+export const hasPassword = (id: string) => !API_LIVE && readUsers().some((u) => u.id === id);
 
 /** Saves the name and extra details, and keeps the signed-in session in step. */
 export function updateProfile(id: string, name: string, profile: Profile): { ok: boolean; message?: string } {
   if (!name.trim()) return { ok: false, message: "Enter your name." };
+  if (API_LIVE) {
+    // The name is saved on the server. Date of birth, gender and the second contact are kept on this device only.
+    void api("/me", { method: "PATCH", body: { full_name: name.trim() } });
+    try {
+      localStorage.setItem(PROFILE_KEY(id), JSON.stringify(profile));
+      const store = sessionStorage.getItem(SESSION) ? sessionStorage : localStorage;
+      store.setItem(SESSION, JSON.stringify({ name: name.trim(), id }));
+    } catch {
+      /* ignore */
+    }
+    window.dispatchEvent(new Event(SESSION_EVENT));
+    return { ok: true };
+  }
   const users = readUsers();
   const u = users.find((x) => x.id === id);
   if (u) {
@@ -152,6 +243,7 @@ export function updateProfile(id: string, name: string, profile: Profile): { ok:
 }
 
 export async function changePassword(id: string, current: string, next: string): Promise<{ ok: boolean; message?: string }> {
+  if (API_LIVE) return { ok: false, message: "To change your password, sign out and use Forgot password." };
   if (!DEMO) return NOT_LIVE;
   const users = readUsers();
   const u = users.find((x) => x.id === id);
