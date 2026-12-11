@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { safeNext, signIn, signInWithProvider, type Provider } from "@/lib/auth";
+import { API_LIVE } from "@/lib/api";
+import { authIdent, safeNext, signIn, signInWithProvider, type Provider } from "@/lib/auth";
 import { guessCountry } from "@/lib/countries";
-import { emptyIdent, identValue, type Ident } from "@/lib/identity";
+import { identValue, type Ident } from "@/lib/identity";
 import AuthShell from "./AuthShell";
 import { IdentField, PasswordField, SocialRow } from "./AuthFields";
 import { Icon } from "./Icon";
@@ -16,7 +17,7 @@ export default function LoginForm() {
   const next = safeNext(useSearchParams().get("next"));
   const { user, ready } = useSession();
 
-  const [ident, setIdent] = useState<Ident>(emptyIdent());
+  const [ident, setIdent] = useState<Ident>(authIdent());
   const [pw, setPw] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -59,7 +60,7 @@ export default function LoginForm() {
       }
     >
       <form className="au-fields" onSubmit={submit} noValidate>
-        <IdentField ident={ident} onChange={(i) => { setIdent(i); setErr(""); }} invalid={!!err && !id} />
+        <IdentField ident={ident} onChange={(i) => { setIdent(i); setErr(""); }} invalid={!!err && !id} phoneOnly={API_LIVE} />
         <PasswordField value={pw} onChange={(v) => { setPw(v); setErr(""); }} />
         <div className="au-row">
           <label className="rp-check au-check">
