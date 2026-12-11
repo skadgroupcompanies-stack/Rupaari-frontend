@@ -10,7 +10,7 @@ import ProductTabs from "@/components/ProductTabs";
 import "./product-view.css";
 import ProductCard from "@/components/ProductCard";
 import Reveal from "@/components/Reveal";
-import { useCatalog, useShopInfo } from "@/lib/catalog";
+import { useApiProduct, useCatalog, useShopInfo } from "@/lib/catalog";
 import { productSlot } from "@/lib/images";
 import { categoryLabel, discountPct, money, sizesFor, weaveLabel } from "@/lib/products";
 import { useHydrated } from "@/lib/siteContent";
@@ -18,6 +18,7 @@ import { useHydrated } from "@/lib/siteContent";
 /** Product detail. Reads the catalogue in the browser so products published in the admin open here too. */
 export default function ProductView({ id }: { id: string }) {
   const products = useCatalog();
+  useApiProduct(id);
   const shop = useShopInfo();
   const ready = useHydrated();
   const [pick, setPick] = useState("");
