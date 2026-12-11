@@ -24,7 +24,7 @@ export function DialPhone({ id, dial, phone, onDial, onPhone, invalid }: { id: s
 }
 
 /** Email by default, with a link to use a mobile number instead. */
-export function IdentField({ id = "au-id", ident, onChange, invalid, hint }: { id?: string; ident: Ident; onChange: (i: Ident) => void; invalid?: boolean; hint?: string }) {
+export function IdentField({ id = "au-id", ident, onChange, invalid, hint, phoneOnly = false }: { id?: string; ident: Ident; onChange: (i: Ident) => void; invalid?: boolean; hint?: string; /** hides the "use email instead" switch */ phoneOnly?: boolean }) {
   const email = ident.mode === "email";
   return (
     <div className="rp-field" data-invalid={invalid}>
@@ -35,9 +35,11 @@ export function IdentField({ id = "au-id", ident, onChange, invalid, hint }: { i
         <DialPhone id={id} dial={ident.dial} phone={ident.phone} invalid={invalid} onDial={(dial) => onChange({ ...ident, dial })} onPhone={(phone) => onChange({ ...ident, phone })} />
       )}
       {hint && <p className="rp-hint">{hint}</p>}
-      <button type="button" className="au-switch" onClick={() => onChange({ ...ident, mode: email ? "phone" : "email" })}>
-        {email ? "Use mobile number instead" : "Use email instead"}
-      </button>
+      {!phoneOnly && (
+        <button type="button" className="au-switch" onClick={() => onChange({ ...ident, mode: email ? "phone" : "email" })}>
+          {email ? "Use mobile number instead" : "Use email instead"}
+        </button>
+      )}
     </div>
   );
 }
