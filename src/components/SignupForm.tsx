@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { createAccount, idTaken, isPassword, safeNext, signInWithProvider, type Provider } from "@/lib/auth";
-import { DEMO, sendCode, verifyCode } from "@/lib/checkout";
+import { API_LIVE } from "@/lib/api";
+import { authIdent, createAccount, idTaken, isPassword, safeNext, sendOtp, signInWithProvider, type Provider } from "@/lib/auth";
+import { DEMO, verifyCode } from "@/lib/checkout";
 import { guessCountry } from "@/lib/countries";
-import { emptyIdent, identValue, idNoun, maskId, type Ident } from "@/lib/identity";
+import { identValue, idNoun, maskId, type Ident } from "@/lib/identity";
 import AuthShell from "./AuthShell";
 import { IdentField, PasswordField, SocialRow } from "./AuthFields";
 import { Icon } from "./Icon";
@@ -19,7 +20,7 @@ export default function SignupForm() {
   const { user, ready } = useSession();
 
   const [name, setName] = useState("");
-  const [ident, setIdent] = useState<Ident>(emptyIdent());
+  const [ident, setIdent] = useState<Ident>(authIdent());
   const [pw, setPw] = useState("");
   const [agree, setAgree] = useState(false);
   const [step, setStep] = useState<"details" | "code">("details");
@@ -42,7 +43,7 @@ export default function SignupForm() {
     if (idTaken(id)) return setErr("An account with these details already exists. Try signing in.");
     setBusy(true);
     setErr("");
-    const r = await sendCode(id);
+    const r = await sendOtp(id);
     setBusy(false);
     if (!r.ok) return setErr(r.message ?? "Couldn't send the code.");
     setCode(["", "", "", "", "", ""]);
@@ -51,12 +52,15 @@ export default function SignupForm() {
   const verify = async () => {
     setBusy(true);
     setErr("");
-    const v = await verifyCode(code.join(""));
-    if (!v.ok) {
-      setBusy(false);
-      return setErr(v.message ?? "That code didn't work.");
+    // With the backend the code is checked together with the account details; the demo checks it here.
+    if (!API_LIVE) {
+      const v = await verifyCode(code.join(""));
+      if (!v.ok) {
+        setBusy(false);
+        return setErr(v.message ?? "That code didn't work.");
+      }
     }
-    const r = await createAccount(name.trim(), id, pw);
+    const r = await createAccount(name.trim(), id, pw, code.join(""));
     setBusy(false);
     if (!r.ok) return setErr(r.message ?? "We couldn't create your account.");
     router.replace(next);
@@ -87,7 +91,7 @@ export default function SignupForm() {
             <label htmlFor="su-name">Full Name</label>
             <input id="su-name" autoComplete="name" placeholder="Your full name" value={name} onChange={(e) => { setName(e.target.value); setErr(""); }} />
           </div>
-          <IdentField id="su-id" ident={ident} onChange={(i) => { setIdent(i); setErr(""); }} />
+          <IdentField id="su-id" ident={ident} onChange={(i) => { setIdent(i); setErr(""); }} phoneOnly={API_LIVE} />
           <PasswordField id="su-pw" label="Create Password" placeholder="At least 8 characters" autoComplete="new-password" value={pw} onChange={(v) => { setPw(v); setErr(""); }} />
           <label className="rp-check au-check au-agree">
             <input type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); setErr(""); }} />
@@ -102,10 +106,10 @@ export default function SignupForm() {
         <div className="au-fields">
           <p className="ck-sent">Code sent to {maskId(id)} <button type="button" className="rp-link" onClick={() => setStep("details")}>Change {idNoun(id)}</button></p>
           <OtpBoxes value={code} onChange={setCode} onComplete={verify} />
-          <button type="button" className="rp-link" onClick={() => sendCode(id)} disabled={busy}>Resend code</button>
+          <button type="button" className="rp-link" onClick={() => sendOtp(id)} disabled={busy}>Resend code</button>
           {err && <p className="rp-err" role="alert"><Icon name="warning" />{err}</p>}
           <button type="button" className="btn au-btn" disabled={busy || !code.every(Boolean)} onClick={verify}>{busy ? "Creating account…" : "Verify & create account"}</button>
-          {DEMO && <p className="au-demo">Demo: any 6-digit code works.</p>}
+          {!API_LIVE && DEMO && <p className="au-demo">Demo: any 6-digit code works.</p>}
         </div>
       )}
     </AuthShell>
