@@ -122,15 +122,15 @@ const WEAVES: [RegExp, WeaveSlug][] = [
   [/kanji?[ec]?vara?m|kanchi/i, "kanjivaram"], [/mysore/i, "mysore"], [/kasavu|kerala/i, "kasavu"], [/gadwal/i, "gadwal"],
   [/dharmavaram/i, "dharmavaram"], [/pochampa|ikat/i, "pochampally"], [/uppada/i, "uppada"], [/venkatagiri/i, "venkatagiri"],
 ];
-const toWeave = (w?: string): WeaveSlug | undefined => WEAVES.find(([re]) => re.test(w ?? ""))?.[1];
+export const toWeave = (w?: string): WeaveSlug | undefined => WEAVES.find(([re]) => re.test(w ?? ""))?.[1];
 const OCCASION: Record<string, OccasionSlug> = {
   wedding: "wedding", bridal: "wedding", reception: "wedding", wedding_guest: "wedding", haldi: "wedding",
   festive: "festive", festive_wear: "festive", puja: "festive", diwali: "festive", party_wear: "festive", evening: "festive",
-  gifting: "gifting",
+  gifting: "gifting", office: "office",
   office_wear: "office", business_wear: "office", formal_wear: "office", daily_wear: "office", comfortable_wear: "office",
 };
 const toOccasions = (o?: string[]): OccasionSlug[] => [...new Set((o ?? []).map((x) => OCCASION[x]).filter(Boolean))];
-const toTone = (c?: string): Tone => {
+export const toTone = (c?: string): Tone => {
   const v = (c ?? "").toLowerCase();
   if (/ivory|white|cream|off.?white|pearl/.test(v)) return "ivory";
   if (/wine|maroon|plum|purple|navy|black|cobalt|blue/.test(v)) return "wine";
@@ -238,9 +238,12 @@ const changed = () => {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENT));
 };
 /** Loads every live product once. Resolves true when the catalogue is in, false when the server could not be reached. */
+let generation = 0; // bumped by refreshApiCatalog, so a slow older response can never overwrite newer data
 export const catalogReady = (): Promise<boolean> => {
   if (!API_LIVE || typeof window === "undefined") return Promise.resolve(true);
+  const mine = generation;
   listLoad ??= apiAll<ApiProduct>("/products").then((r) => {
+    if (mine !== generation) return false; // superseded by a newer refresh
     if (!r.ok) {
       listLoad = null; // try again next time
       return false;
@@ -255,11 +258,22 @@ export const catalogReady = (): Promise<boolean> => {
   });
   return listLoad;
 };
+/** Forget what was loaded, so the next page shows products that were just added or changed in the admin panel. */
+export function refreshApiCatalog() {
+  if (!API_LIVE) return;
+  generation++;
+  listLoad = null;
+  detailLoaded.clear();
+  apiProducts.clear();
+  changed();
+  void catalogReady();
+}
 /** Loads one product with all pictures, colours, sizes and details. */
 export async function loadProduct(slug: string): Promise<void> {
   if (!API_LIVE || detailLoaded.has(slug)) return;
+  const mine = generation;
   const r = await api<ApiProduct>(`/products/${encodeURIComponent(slug)}`);
-  if (!r.ok) return;
+  if (!r.ok || mine !== generation) return;
   detailLoaded.add(slug);
   apiProducts.set(slug, mapApiProduct(r.data));
   changed();
