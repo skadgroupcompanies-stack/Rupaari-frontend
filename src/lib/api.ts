@@ -2,7 +2,6 @@
 // to turn the live backend on. Leave it unset and the store keeps running in its browser-only demo mode.
 //
 // Sign-in uses the httpOnly cookies the backend sets, so no token is ever kept in JavaScript.
-
 const RAW = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/+$/, "");
 
 /** True when a backend address is configured. */
