@@ -1,5 +1,6 @@
 "use client";
 
+import { API_LIVE } from "@/lib/api";
 import { useState } from "react";
 import { describe, liveOffers, useCoupon } from "@/lib/coupons";
 import { money } from "@/lib/products";
@@ -12,6 +13,7 @@ export default function CouponBox({ subtotal, tab = 0 }: { subtotal: number; tab
   const [input, setInput] = useState("");
   const [msg, setMsg] = useState("");
   const offers = open ? liveOffers() : [];
+  if (API_LIVE) return null;
 
   const submit = (value: string) => {
     if (!value.trim()) return setMsg("Enter a coupon code.");
