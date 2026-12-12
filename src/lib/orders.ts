@@ -44,6 +44,8 @@ export interface Address {
 export type PayMethod = "upi" | "card" | "cod";
 export interface Order {
   id: string;
+  /** the order's id in the backend database (set for orders placed with the live backend) */
+  serverId?: string;
   placedAt: string;
   /** index into STAGES; 4 = delivered */
   stage: number;
