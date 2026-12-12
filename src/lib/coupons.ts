@@ -1,3 +1,4 @@
+import { API_LIVE } from "./api";
 // Coupons and offers. The codes are the ones set up in the admin (Offers); until the admin has been opened, a few defaults apply.
 // The code a shopper applies is remembered on this device, and checked again whenever the bag total changes.
 import { useCallback, useMemo, useSyncExternalStore } from "react";
@@ -83,7 +84,8 @@ const readApplied = () => {
 
 /** The applied coupon for a bag total: `apply` checks a code and keeps it only if it works. */
 export function useCoupon(subtotal: number) {
-  const code = useSyncExternalStore(subscribe, readApplied, () => "");
+  // With the backend, prices are worked out by the server, so offers saved in this browser are not applied.
+  const code = useSyncExternalStore(subscribe, API_LIVE ? () => "" : readApplied, () => "");
   const result = useMemo(() => (code ? evaluate(code, subtotal) : null), [code, subtotal]);
   const apply = useCallback(
     (input: string): CouponResult => {
