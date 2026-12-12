@@ -57,6 +57,7 @@ interface ApiUser {
   phone: string;
   email: string | null;
   full_name: string;
+  role?: string | null;
 }
 const EMAIL_MSG = "Please use your mobile number. Email sign-in isn't available yet.";
 const isEmailId = (id: string) => id.includes("@");
@@ -81,7 +82,9 @@ async function syncSession() {
   synced = true;
   if (!getSession()) return;
   const r = await api<ApiUser>("/me");
-  if (r.ok) {
+  if (r.ok && r.data.role) {
+    signOutLocal(); // the cookie belongs to a back-office account, which is not a shop login
+  } else if (r.ok) {
     const u = toUser(r.data);
     const remembered = !!localStorage.getItem(SESSION);
     setSession(u, remembered);
