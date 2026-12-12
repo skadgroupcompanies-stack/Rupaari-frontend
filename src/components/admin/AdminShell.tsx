@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ACTION_NOTE, NAV, ROLES, canDo, canView, roleLabel, screenOf, type Action } from "@/lib/admin/roles";
-import { ADMIN_EVENT, readSession, useAdminData, writeSession, type SetFn } from "@/lib/admin/useAdminData";
+import { API_LIVE } from "@/lib/api";
+import { ADMIN_EVENT, SYNC_EVENT, readSession, useAdminData, writeSession, type SetFn } from "@/lib/admin/useAdminData";
 import type { AdminSession, Data, Role } from "@/lib/admin/types";
 import AIcon from "./AIcon";
 import { Btn, Empty, Modal, uid } from "./ui";
@@ -75,6 +76,14 @@ export default function AdminShell({ children }: { children: ReactNode }) {
     setToasts((t) => [...t, { id, m, kind }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3600);
   }, []);
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const { ok, message } = (e as CustomEvent<{ ok: boolean; message: string }>).detail;
+      toast(message, ok ? "ok" : "err");
+    };
+    window.addEventListener(SYNC_EVENT, onSync);
+    return () => window.removeEventListener(SYNC_EVENT, onSync);
+  }, [toast]);
   const confirm = useCallback((o: ConfirmOpts) => new Promise<boolean>((resolve) => setAsk({ ...o, resolve })), []);
   const answer = (v: boolean) => {
     ask?.resolve(v);
@@ -180,7 +189,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
               <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Order number, email or product" aria-label="Search orders, customers and products" />
             </form>
             <span className="adm-grow" />
-            <label className="adm-role">
+            {!API_LIVE && <label className="adm-role">
               <span className="adm-sr">Viewing as</span>
               <select
                 className="adm-in"
@@ -197,7 +206,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
                   </option>
                 ))}
               </select>
-            </label>
+            </label>}
             <div className="adm-um" ref={menuRef}>
               <button type="button" className="adm-av" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu} aria-label="Account menu">
                 {initials}
