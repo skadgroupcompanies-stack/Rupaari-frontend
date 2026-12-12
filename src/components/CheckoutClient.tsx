@@ -10,6 +10,8 @@ import { COUNTRIES, guessCountry } from "@/lib/countries";
 import { emptyIdent, identValue, idNoun, maskId, type Ident } from "@/lib/identity";
 import { productSlot } from "@/lib/images";
 import { loadAddresses, upsertAddress, type SavedAddress } from "@/lib/addresses";
+import { API_LIVE } from "@/lib/api";
+import { placeLiveOrder, sendCodCode } from "@/lib/liveOrders";
 import { colourway, getGift, getSavedAddress, loadOrders, nextOrderId, saveAddress, type Address, type Order, type PayMethod } from "@/lib/orders";
 import { getProduct, money } from "@/lib/products";
 import { IdentField } from "./AuthFields";
@@ -52,9 +54,12 @@ export default function CheckoutClient() {
   const [pay, setPay] = useState<PayMethod | null>(null);
   const [payState, setPayState] = useState<"idle" | "processing" | "failed">("idle");
   const [failMsg, setFailMsg] = useState("");
+  // cash on delivery with the backend: a code is texted to the account's mobile number first
+  const [codSent, setCodSent] = useState(false);
+  const [codCode, setCodCode] = useState("");
 
   useEffect(() => {
-    const g = guessCountry();
+    const g = API_LIVE ? { dial: "+91", name: "India" } : guessCountry();
     setIdent((i) => ({ ...i, dial: g.dial }));
     const saved = getSavedAddress();
     setAddr(saved ?? { ...blank, country: g.name });
@@ -118,7 +123,43 @@ export default function CheckoutClient() {
   };
 
   /* ---- order ---- */
+  const placeLive = async () => {
+    if (!user || !pay) return;
+    if (pay === "cod" && !codSent) {
+      setPayState("processing");
+      const r = await sendCodCode(user.id);
+      setPayState("idle");
+      if (!r.ok) return setFailMsg(r.message ?? "Could not send the code.");
+      setCodSent(true);
+      return setFailMsg("");
+    }
+    if (pay === "cod" && !/^\d{6}$/.test(codCode)) return setFailMsg("Enter the 6-digit code we texted you.");
+    setFailMsg("");
+    setPayState("processing");
+    const r = await placeLiveOrder({
+      userId: user.id,
+      lines: items.map(({ l, p }) => ({ slug: p.id, colour: l.colour, size: l.size, qty: l.qty })),
+      addr,
+      pay,
+      code: codCode,
+      gift: getGift(),
+    });
+    if (!r.ok) {
+      setFailMsg(r.message);
+      return setPayState(pay === "cod" ? "idle" : "failed");
+    }
+    if (saveAddr) {
+      saveAddress(addr);
+      upsertAddress(user.id, { ...addr, makeDefault: book.length === 0 });
+    }
+    add(r.order);
+    track("purchase", { transaction_id: r.order.id, currency: "INR", value: r.order.total, items: r.order.items.map((i) => ({ item_id: i.id, item_name: i.name, price: i.price, quantity: i.qty })) });
+    clear();
+    router.push(`/order-confirmation?order=${r.order.id}`);
+  };
+
   const place = async () => {
+    if (API_LIVE) return placeLive();
     if (!user || !pay || items.length === 0) return;
     setFailMsg("");
     if (pay !== "cod") {
@@ -196,7 +237,7 @@ export default function CheckoutClient() {
   const set = (k: keyof Address) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setAddr((a) => ({ ...a, [k]: k === "pin" && a.country === "India" ? e.target.value.replace(/\D/g, "").slice(0, 6) : e.target.value }));
   const payLabel = pay === "cod" ? "Due on delivery" : step === 3 ? "Total to pay" : "Estimated total";
-  const placeLabel = pay === "cod" ? "Place order" : `Pay ${money(total)} securely`;
+  const placeLabel = pay === "cod" ? (API_LIVE && !codSent ? "Send confirmation code" : "Place order") : `Pay ${money(total)} securely`;
   const pinWord = india ? "PIN code" : "Postal / ZIP code";
   const options = ([
     ["card", "Credit or debit card", "Enter your card details in the next step."],
@@ -350,6 +391,13 @@ export default function CheckoutClient() {
                     ))}
                   </div>
                   {!india && <p className="rp-hint">Cash on delivery and UPI are available for addresses in India only.</p>}
+                  {API_LIVE && pay === "cod" && codSent && (
+                    <div className="rp-field">
+                      <label htmlFor="cod-code">Enter the 6-digit code texted to {user?.id}</label>
+                      <input id="cod-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codCode} onChange={(e) => setCodCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+                    </div>
+                  )}
+                  {API_LIVE && failMsg && <p className="rp-err" role="alert">{failMsg}</p>}
                   <button type="button" className="btn w-full" disabled={!pay || payState === "processing"} onClick={place}>
                     {payState === "processing" ? "Processing…" : placeLabel}
                   </button>
