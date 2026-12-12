@@ -38,6 +38,11 @@ export default function ProductForm({ id }: { id?: string }) {
   const priceLocked = !isNew && !can("price");
   const missing = useMemo(() => missingFor(p), [p]);
 
+  // With the backend, the saved product comes back from the database (pictures become stored files): show that version.
+  useEffect(() => {
+    if (existing && !dirty) setP(existing);
+  }, [existing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
