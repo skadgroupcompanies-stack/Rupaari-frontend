@@ -2,6 +2,8 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { API_LIVE } from "@/lib/api";
+import { fetchMyOrders } from "@/lib/liveOrders";
 import { loadOrders, orderEvent, saveOrders, type Order } from "@/lib/orders";
 import { useSession } from "./useSession";
 
@@ -27,6 +29,19 @@ export function useOrders(guard = true) {
       window.removeEventListener("storage", read);
     };
   }, []);
+
+  // With the backend, the account's orders come from the database; they replace this account's saved copies.
+  useEffect(() => {
+    if (!API_LIVE || !user) return;
+    let off = false;
+    void fetchMyOrders(user.id).then((r) => {
+      if (off || !r.ok) return;
+      saveOrders([...r.data, ...loadOrders().filter((o) => o.userId !== user.id)]);
+    });
+    return () => {
+      off = true;
+    };
+  }, [user]);
 
   useEffect(() => {
     if (guard && sessionReady && !user) {
