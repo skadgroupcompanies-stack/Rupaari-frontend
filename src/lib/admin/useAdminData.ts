@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { API_LIVE, api } from "@/lib/api";
 import { loadOrders, orderEvent, saveOrders } from "@/lib/orders";
+import { loadLive, pushProduct, removeProduct } from "./apiAdmin";
 import { seedBanners, seedCollections, seedKurtiCollections, seedCoupons, seedCustMeta, seedLedger, seedOrders, seedProducts, seedSettings, seedStock, seedTeam } from "./seed";
 import { SAMPLE_IDS } from "@/lib/products";
 import { emptySite } from "@/lib/siteContent";
@@ -41,6 +43,7 @@ export const readSession = (): AdminSession | null => {
   }
 };
 export const writeSession = (s: AdminSession | null) => {
+  if (!s && API_LIVE) void api("/auth/logout", { method: "POST", body: {}, retry: false });
   try {
     if (s) localStorage.setItem(P + "session", JSON.stringify(s));
     else localStorage.removeItem(P + "session");
@@ -111,14 +114,43 @@ function purgeSamples() {
   }
 }
 
+/* ---------- live backend: products, stock and collections come from the database ---------- */
+type Live = { products: Data["products"]; stock: Data["stock"]; collections: Data["collections"] };
+let live: Live | null = null;
+export const SYNC_EVENT = "rupaari:admin-sync";
+const say = (ok: boolean, message: string) => window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: { ok, message } }));
+async function refreshLive() {
+  const r = await loadLive();
+  if (r.ok) live = r.data;
+  else if (r.error.status !== 401 && r.error.status !== 403) say(false, r.error.message);
+  window.dispatchEvent(new Event(ADMIN_EVENT));
+}
+/** If the sign-in cookie is gone or belongs to a customer, drop the saved admin session so the login page shows. */
+async function checkLogin() {
+  const r = await api<{ role: string | null }>("/me");
+  if (!r.ok || !r.data.role) {
+    try {
+      localStorage.removeItem(P + "session");
+    } catch {
+      /* ignore */
+    }
+    live = null;
+    window.dispatchEvent(new Event(ADMIN_EVENT));
+    return false;
+  }
+  return true;
+}
+
 function loadAll(): Data {
-  purgeSamples();
-  loadDemoOrders();
+  if (!API_LIVE) {
+    purgeSamples();
+    loadDemoOrders();
+  }
   return {
-    products: readKey("products", seedProducts),
-    stock: readKey("stock", seedStock),
+    products: API_LIVE ? (live?.products ?? []) : readKey("products", seedProducts),
+    stock: API_LIVE ? (live?.stock ?? []) : readKey("stock", seedStock),
     ledger: readKey("ledger", seedLedger),
-    collections: loadCollections(),
+    collections: API_LIVE ? (live?.collections ?? []) : loadCollections(),
     banners: readKey("banners", seedBanners),
     coupons: readKey("coupons", seedCoupons),
     custMeta: readKey("custMeta", seedCustMeta),
@@ -133,15 +165,64 @@ function loadAll(): Data {
 
 export type SetFn = <K extends keyof Data>(key: K, next: Data[K] | ((prev: Data[K]) => Data[K])) => boolean;
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 export function useAdminData() {
   const [d, setD] = useState<Data | null>(null);
   const ref = useRef<Data | null>(null);
+  const queue = useRef<{ save: Set<string>; drop: Set<string>; timer: ReturnType<typeof setTimeout> | null; busy: boolean }>({ save: new Set(), drop: new Set(), timer: null, busy: false });
+
+  /** Sends queued product changes to the backend, one at a time, then shows what the database now holds. */
+  const flush = useCallback(async () => {
+    const q = queue.current;
+    if (q.busy) return;
+    q.busy = true;
+    q.timer = null;
+    let failed = false;
+    try {
+      for (const id of [...q.drop]) {
+        q.drop.delete(id);
+        const r = await removeProduct(id);
+        if (!r.ok) {
+          failed = true;
+          say(false, r.error.message);
+        }
+      }
+      for (const id of [...q.save]) {
+        q.save.delete(id);
+        const cur = ref.current;
+        const p = cur?.products.find((x) => x.id === id);
+        if (!cur || !p) continue;
+        const r = await pushProduct(p, cur.stock.find((s) => s.id === id));
+        if (!r.ok) {
+          failed = true;
+          say(false, r.error.message);
+          continue;
+        }
+        live = {
+          products: (ref.current?.products ?? []).map((x) => (x.id === id ? r.data.product : x)),
+          stock: (ref.current?.stock ?? []).some((x) => x.id === id) ? (ref.current?.stock ?? []).map((x) => (x.id === id ? r.data.stock : x)) : [...(ref.current?.stock ?? []), r.data.stock],
+          collections: ref.current?.collections ?? [],
+        };
+        window.dispatchEvent(new Event(ADMIN_EVENT));
+      }
+      if (!failed) say(true, "Saved to the store database");
+      else await refreshLive(); // show what the database really holds
+    } finally {
+      q.busy = false;
+      if (q.save.size || q.drop.size) q.timer = setTimeout(flush, 300);
+    }
+  }, []);
 
   useEffect(() => {
     const read = () => {
       ref.current = loadAll();
       setD(ref.current);
     };
+    if (API_LIVE)
+      void checkLogin().then((ok) => {
+        if (ok) void refreshLive();
+      });
     read();
     window.addEventListener(ADMIN_EVENT, read);
     window.addEventListener(orderEvent, read);
@@ -158,11 +239,25 @@ export function useAdminData() {
     if (!cur) return false;
     const value = typeof next === "function" ? (next as (p: Data[typeof key]) => Data[typeof key])(cur[key]) : next;
     if (key === "orders") saveOrders(value as Data["orders"]);
-    else if (!writeKey(key as string, value)) return false;
+    else if (API_LIVE && (key === "products" || key === "stock" || key === "collections")) {
+      // kept in memory and written through to the database, not in browser storage
+    } else if (!writeKey(key as string, value)) return false;
     ref.current = { ...cur, [key]: value };
     setD(ref.current);
+    if (API_LIVE && (key === "products" || key === "stock")) {
+      const q = queue.current;
+      const prev = cur[key] as { id: string }[];
+      const next = value as { id: string }[];
+      next.forEach((n) => {
+        const old = prev.find((x) => x.id === n.id);
+        if (!old || !same(old, n)) q.save.add(n.id);
+      });
+      if (key === "products") prev.forEach((o) => !next.some((n) => n.id === o.id) && (q.save.delete(o.id), q.drop.add(o.id)));
+      if (q.timer) clearTimeout(q.timer);
+      q.timer = setTimeout(flush, 500);
+    }
     return true;
-  }, []);
+  }, [flush]);
 
   return { d, set };
 }
