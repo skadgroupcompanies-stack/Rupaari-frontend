@@ -1,6 +1,6 @@
 import type { Role } from "./types";
 
-export type Screen = "dashboard" | "products" | "collections" | "inventory" | "orders" | "fulfilment" | "returns" | "customers" | "offers" | "site" | "reports" | "settings";
+export type Screen = "dashboard" | "products" | "collections" | "inventory" | "orders" | "fulfilment" | "returns" | "customers" | "offers" | "site" | "inbox" | "reports" | "settings";
 
 export const ROLES: { id: Role; label: string }[] = [
   { id: "owner", label: "Owner" },
@@ -25,6 +25,7 @@ const ACCESS: Record<Screen, Role[] | "all"> = {
   customers: ["owner", "manager", "support"],
   offers: ["owner", "manager", "marketing"],
   site: ["owner", "manager", "marketing"],
+  inbox: ["owner", "manager", "support", "marketing"],
   reports: ["owner", "manager", "finance"],
   settings: ["owner"],
 };
@@ -73,6 +74,7 @@ export const NAV: { group: string; items: { screen: Screen; label: string; href:
     group: "Grow",
     items: [
       { screen: "offers", label: "Offers", href: "/admin/offers", icon: "percent" },
+      { screen: "inbox", label: "Inbox", href: "/admin/inbox", icon: "mail" },
       { screen: "site", label: "Site content", href: "/admin/site", icon: "image" },
       { screen: "reports", label: "Reports", href: "/admin/reports", icon: "chart" },
     ],
@@ -82,6 +84,6 @@ export const NAV: { group: string; items: { screen: Screen; label: string; href:
 
 export const screenOf = (path: string): Screen => {
   const seg = path.replace(/^\/admin\/?/, "").split("/")[0];
-  const known = ["products", "collections", "inventory", "orders", "fulfilment", "returns", "customers", "offers", "site", "reports", "settings"] as const;
+  const known = ["products", "collections", "inventory", "orders", "fulfilment", "returns", "customers", "offers", "site", "inbox", "reports", "settings"] as const;
   return (known as readonly string[]).includes(seg) ? (seg as Screen) : "dashboard";
 };
