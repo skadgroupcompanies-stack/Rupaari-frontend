@@ -3,6 +3,8 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "./Icon";
 import { hasWhatsApp, waLink } from "@/lib/whatsapp";
+import { API_LIVE } from "@/lib/api";
+import { sendContactMessage } from "@/lib/inboxApi";
 
 type Field = "name" | "email" | "message";
 type Errors = Partial<Record<Field, string>>;
@@ -26,10 +28,14 @@ export default function ContactForm() {
   const form = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [sent, setSent] = useState(""); // holds the WhatsApp link after submit
+  const [thanks, setThanks] = useState(""); // set after the message is saved on the server
+  const [failed, setFailed] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const data = new FormData(e.currentTarget);
+    const formEl = e.currentTarget;
+    const data = new FormData(formEl);
     const name = String(data.get("name") ?? "").trim();
     const email = String(data.get("email") ?? "").trim();
     const message = String(data.get("message") ?? "").trim();
@@ -40,12 +46,26 @@ export default function ContactForm() {
     if (message.length < 10) next.message = "Write at least 10 characters.";
     setErrors(next);
     setSent("");
+    setThanks("");
+    setFailed("");
 
     const firstBad = (["name", "email", "message"] as const).find((k) => next[k]);
     if (firstBad) {
       const el = form.current?.elements.namedItem(firstBad);
       if (el instanceof HTMLElement) el.focus();
       return;
+    }
+
+    if (API_LIVE) {
+      setBusy(true);
+      const r = await sendContactMessage({ name, email, message });
+      setBusy(false);
+      if (!r.ok) {
+        if (r.fields) setErrors({ name: r.fields.name, email: r.fields.email, message: r.fields.message });
+        return setFailed(r.message);
+      }
+      setThanks(r.message);
+      return formEl.reset();
     }
 
     if (!hasWhatsApp) return;
@@ -71,7 +91,19 @@ export default function ContactForm() {
         <textarea id="message" name="message" rows={5} className="input" aria-invalid={errors.message ? true : undefined} aria-describedby="e-message" />
         <FieldError id="e-message" message={errors.message} />
       </div>
-      <button type="submit" className="btn justify-self-start">Send message <Icon name="arrow-right" /></button>
+      <button type="submit" className="btn justify-self-start" disabled={busy}>{busy ? "Sending…" : "Send message"} <Icon name="arrow-right" /></button>
+      {thanks && (
+        <p className="note" role="status">
+          <Icon name="check" />
+          <span>{thanks}</span>
+        </p>
+      )}
+      {failed && (
+        <p className="field-error" role="alert">
+          <Icon name="warning" />
+          <span>{failed}</span>
+        </p>
+      )}
       {sent && (
         <p className="note" role="status">
           <Icon name="check" />
