@@ -2,7 +2,9 @@
 // to turn the live backend on. Leave it unset and the store keeps running in its browser-only demo mode.
 //
 // Sign-in uses the httpOnly cookies the backend sets, so no token is ever kept in JavaScript.
-const RAW = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/+$/, "");
+// The live store server. NEXT_PUBLIC_API_URL overrides it; set it to an empty value to run the browser-only demo.
+const DEFAULT_API = "https://rupaari-backend.onrender.com";
+const RAW = (process.env.NEXT_PUBLIC_API_URL ?? DEFAULT_API).trim().replace(/\/+$/, "");
 
 /** True when a backend address is configured. */
 export const API_LIVE = RAW !== "";
