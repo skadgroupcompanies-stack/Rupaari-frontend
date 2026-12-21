@@ -1,4 +1,6 @@
 // ONE place to wire every photo and video.
+// Slots that are `{}` have no photo yet and show the animated woven art. To add a photo, put the file in /public/images
+// and replace `{}` with p("/images/<file name>", "alt text").
 // 1. Put files in /public using the exact names below (see IMAGE_GUIDE.md for sizes + prompts).
 // 2. Flip USE_PHOTOS (and USE_VIDEOS) to true. Until then the animated woven art shows.
 
@@ -31,8 +33,8 @@ export const images = {
 
   /** Header "Sarees" menu feature card (The Bridal Edit): 3:2 (1200x800) */
   nav: {
-    bridal: p("/images/nav-bridal-edit.jpg", "The Bridal Edit"),
-    kurti: p("/images/nav-kurti-edit.jpg", "The Banarasi Silk Kurti Edit"),
+    bridal: {},
+    kurti: {},
   },
 
   /** Home category cards: 2:3 (1600x2400), keyed by category slug */
@@ -44,28 +46,28 @@ export const images = {
 
   /** Home "shop by weave" tiles: 1:1 (1000x1000), keyed by weave slug */
   weaves: {
-    kanjivaram: p("/images/weave-kanjivaram.jpg", "Kanjivaram silk"),
-    mysore: p("/images/weave-mysore.jpg", "Mysore silk"),
-    kasavu: p("/images/weave-kasavu.jpg", "Kerala Kasavu"),
-    gadwal: p("/images/weave-gadwal.jpg", "Gadwal and Dharmavaram silk"),
-    pochampally: p("/images/weave-pochampally.jpg", "Pochampally ikat"),
-    uppada: p("/images/weave-uppada.jpg", "Uppada and Venkatagiri"),
+    kanjivaram: {},
+    mysore: {},
+    kasavu: {},
+    gadwal: {},
+    pochampally: {},
+    uppada: {},
   } as Record<string, Slot>,
 
   /** Home "shop by occasion" cards: 4:5 (1600x2000), keyed by occasion slug */
   occasions: {
-    wedding: p("/images/occasion-wedding.jpg", "Wedding silk saree"),
-    festive: p("/images/occasion-festive.jpg", "Festive silk saree"),
-    office: p("/images/occasion-office.jpg", "Light handloom saree"),
-    gifting: p("/images/occasion-gifting.jpg", "A saree prepared as a gift"),
+    wedding: {},
+    festive: {},
+    office: {},
+    gifting: {},
   } as Record<string, Slot>,
 
   /** /occasions cards: 3:2 (1320x880). Reuses the home occasion photos until dedicated wide ones are added. */
   occasionCards: {
-    wedding: p("/images/occasion-wedding.jpg", "Wedding silk saree"),
-    festive: p("/images/occasion-festive.jpg", "Festive silk saree"),
-    office: p("/images/occasion-office.jpg", "Light handloom saree"),
-    gifting: p("/images/occasion-gifting.jpg", "A saree prepared as a gift"),
+    wedding: {},
+    festive: {},
+    office: {},
+    gifting: {},
   } as Record<string, Slot>,
 
   /** Collections pages: banner 2560x642 (burgundy overlay is added in code) */
@@ -83,31 +85,31 @@ export const images = {
 
   /** Sign in / sign up / reset password panel: portrait 4:5 (1200x1500), a burgundy overlay is added in code */
   auth: [
-    { ...p("/images/auth-1.jpg", "Kanchipuram silk in warm light"), kicker: "The Kanchipuram Edit", line: "Woven in gold, kept for generations." },
-    { ...p("/images/auth-2.jpg", "Silk saree border"), kicker: "The Mysore Edit", line: "Soft silk, made for long days." },
-    { ...p("/images/auth-3.jpg", "Zari detail"), kicker: "The Bridal Edit", line: "Chosen with care, for a new chapter." },
+    { kicker: "The Kanchipuram Edit", line: "Woven in gold, kept for generations." },
+    { kicker: "The Mysore Edit", line: "Soft silk, made for long days." },
+    { kicker: "The Bridal Edit", line: "Chosen with care, for a new chapter." },
   ] as (Slot & { kicker: string; line: string })[],
 
   /** Home closing consultation banner: 16:9 (2560x1440) */
-  cta: p("/images/cta.jpg"),
+  cta: {},
 
   /** Inner page hero bands: 2:1 (2560x1280), subject in the centre */
   pages: {
-    about: p("/images/page-about.jpg"),
-    craft: p("/images/page-craft.jpg"),
-    sustainability: p("/images/page-sustainability.jpg"),
-    contact: p("/images/page-contact.jpg"),
-    sarees: p("/images/page-sarees.jpg"),
-    kurtis: p("/images/page-kurtis.jpg"),
-    "gift-craft": p("/images/page-gift-craft.jpg"),
+    about: {},
+    craft: {},
+    sustainability: {},
+    contact: {},
+    sarees: {},
+    kurtis: {},
+    "gift-craft": {},
   } as Record<string, Slot>,
 
   /** About page portrait: 4:5 (1600x2000) */
-  aboutStory: p("/images/about-story.jpg", "A RUPAARI weaver at work"),
+  aboutStory: {},
 
   /** Craft page pair: 4:3 (1600x1200) */
-  craft: [p("/images/craft-1.jpg", "Zari border being woven"), p("/images/craft-2.jpg", "Silk pallu detail")] as Slot[],
+  craft: [{}, {}] as Slot[],
 
   /** Sustainability page pair: 4:5 (1600x2000) */
-  sustainability: [p("/images/sustainability-1.jpg", "Natural dye ingredients"), p("/images/sustainability-2.jpg", "Handloom detail in daylight")] as Slot[],
+  sustainability: [{}, {}] as Slot[],
 };
