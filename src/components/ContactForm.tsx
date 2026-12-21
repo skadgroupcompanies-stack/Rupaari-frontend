@@ -32,10 +32,11 @@ export default function ContactForm() {
   const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const formEl = e.currentTarget;
-    const data = new FormData(formEl);
+  /** Checks the three fields and shows what is wrong. Returns the values when all is fine. */
+  function check(): { name: string; email: string; message: string } | null {
+    const el = form.current;
+    if (!el) return null;
+    const data = new FormData(el);
     const name = String(data.get("name") ?? "").trim();
     const email = String(data.get("email") ?? "").trim();
     const message = String(data.get("message") ?? "").trim();
@@ -51,25 +52,36 @@ export default function ContactForm() {
 
     const firstBad = (["name", "email", "message"] as const).find((k) => next[k]);
     if (firstBad) {
-      const el = form.current?.elements.namedItem(firstBad);
-      if (el instanceof HTMLElement) el.focus();
-      return;
+      const field = el.elements.namedItem(firstBad);
+      if (field instanceof HTMLElement) field.focus();
+      return null;
     }
+    return { name, email, message };
+  }
 
-    if (API_LIVE) {
-      setBusy(true);
-      const r = await sendContactMessage({ name, email, message });
-      setBusy(false);
-      if (!r.ok) {
-        if (r.fields) setErrors({ name: r.fields.name, email: r.fields.email, message: r.fields.message });
-        return setFailed(r.message);
-      }
-      setThanks(r.message);
-      return formEl.reset();
+  /** "Send message": saves the message in the store's database. The team reads it in the admin panel under Inbox. */
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const formEl = e.currentTarget;
+    const v = check();
+    if (!v) return;
+    if (!API_LIVE) return setThanks("Thank you. (Demo: nothing was saved because the store server is not connected.)");
+    setBusy(true);
+    const r = await sendContactMessage(v);
+    setBusy(false);
+    if (!r.ok) {
+      if (r.fields) setErrors({ name: r.fields.name, email: r.fields.email, message: r.fields.message });
+      return setFailed(r.message);
     }
+    setThanks(r.message);
+    formEl.reset();
+  }
 
-    if (!hasWhatsApp) return;
-    const link = waLink(`Hi RUPAARI,\n\n${message}\n\nName: ${name}\nEmail: ${email}`);
+  /** "Send on WhatsApp": a separate button that opens WhatsApp with the message ready to send. It does not save anything. */
+  function onWhatsApp() {
+    const v = check();
+    if (!v) return;
+    const link = waLink(`Hi RUPAARI,\n\n${v.message}\n\nName: ${v.name}\nEmail: ${v.email}`);
     window.open(link, "_blank", "noopener");
     setSent(link);
   }
@@ -91,7 +103,14 @@ export default function ContactForm() {
         <textarea id="message" name="message" rows={5} className="input" aria-invalid={errors.message ? true : undefined} aria-describedby="e-message" />
         <FieldError id="e-message" message={errors.message} />
       </div>
-      <button type="submit" className="btn justify-self-start" disabled={busy}>{busy ? "Sending…" : "Send message"} <Icon name="arrow-right" /></button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" className="btn" disabled={busy}>{busy ? "Sending…" : "Send message"} <Icon name="arrow-right" /></button>
+        {hasWhatsApp && (
+          <button type="button" className="btn btn-secondary" onClick={onWhatsApp} disabled={busy}>
+            Send on WhatsApp
+          </button>
+        )}
+      </div>
       {thanks && (
         <p className="note" role="status">
           <Icon name="check" />
