@@ -81,7 +81,7 @@ async function syncSession() {
   if (synced || !API_LIVE || typeof window === "undefined") return;
   synced = true;
   if (!getSession()) return;
-  const r = await api<ApiUser>("/me");
+  const r = await api<ApiUser>("/me/");
   if (r.ok && r.data.role) {
     signOutLocal(); // the cookie belongs to a back-office account, which is not a shop login
   } else if (r.ok) {
@@ -217,7 +217,7 @@ export function updateProfile(id: string, name: string, profile: Profile): { ok:
   if (!name.trim()) return { ok: false, message: "Enter your name." };
   if (API_LIVE) {
     // The name is saved on the server. Date of birth, gender and the second contact are kept on this device only.
-    void api("/me", { method: "PATCH", body: { full_name: name.trim() } });
+    void api("/me/", { method: "PATCH", body: { full_name: name.trim() } });
     try {
       localStorage.setItem(PROFILE_KEY(id), JSON.stringify(profile));
       const store = sessionStorage.getItem(SESSION) ? sessionStorage : localStorage;
