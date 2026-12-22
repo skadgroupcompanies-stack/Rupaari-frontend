@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { API_LIVE, AUTH_EXPIRED, api } from "@/lib/api";
 import { loadOrders, orderEvent, saveOrders } from "@/lib/orders";
-import { loadLive, pushProduct, removeProduct } from "./apiAdmin";
+import { loadLive, pushCollection, pushProduct, removeCollection, removeProduct } from "./apiAdmin";
 import { seedBanners, seedCollections, seedKurtiCollections, seedCoupons, seedCustMeta, seedLedger, seedOrders, seedProducts, seedSettings, seedStock, seedTeam } from "./seed";
 import { SAMPLE_IDS } from "@/lib/products";
 import { emptySite } from "@/lib/siteContent";
@@ -172,7 +172,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function useAdminData() {
   const [d, setD] = useState<Data | null>(null);
   const ref = useRef<Data | null>(null);
-  const queue = useRef<{ save: Set<string>; drop: Set<string>; timer: ReturnType<typeof setTimeout> | null; busy: boolean }>({ save: new Set(), drop: new Set(), timer: null, busy: false });
+  const queue = useRef<{ save: Set<string>; drop: Set<string>; cols: Set<string>; dropCols: Set<string>; timer: ReturnType<typeof setTimeout> | null; busy: boolean }>({ save: new Set(), drop: new Set(), cols: new Set(), dropCols: new Set(), timer: null, busy: false });
 
   /** Sends queued product changes to the backend, one at a time, then shows what the database now holds. */
   const flush = useCallback(async () => {
@@ -213,11 +213,36 @@ export function useAdminData() {
         };
         window.dispatchEvent(new Event(ADMIN_EVENT));
       }
+      for (const id of [...q.dropCols]) {
+        q.dropCols.delete(id);
+        const r = await removeCollection(id);
+        if (!r.ok) {
+          failed = true;
+          say(false, r.error.message);
+        }
+      }
+      for (const id of [...q.cols]) {
+        q.cols.delete(id);
+        const cur = ref.current;
+        const idx = cur?.collections.findIndex((x) => x.id === id) ?? -1;
+        if (!cur || idx < 0) continue;
+        const r = await pushCollection(cur.collections[idx], idx);
+        if (!r.ok) {
+          failed = true;
+          if (r.error.status === 401) {
+            say(false, "Your admin sign-in has ended, so this was not saved. Please sign in again and repeat it.");
+            writeSession(null);
+          } else say(false, r.error.message);
+          continue;
+        }
+        live = { products: ref.current?.products ?? [], stock: ref.current?.stock ?? [], collections: (ref.current?.collections ?? []).map((x) => (x.id === id ? r.data : x)) };
+        window.dispatchEvent(new Event(ADMIN_EVENT));
+      }
       if (!failed) say(true, "Saved to the store database");
       else await refreshLive(); // show what the database really holds
     } finally {
       q.busy = false;
-      if (q.save.size || q.drop.size) q.timer = setTimeout(flush, 300);
+      if (q.save.size || q.drop.size || q.cols.size || q.dropCols.size) q.timer = setTimeout(flush, 300);
     }
   }, []);
 
@@ -263,6 +288,22 @@ export function useAdminData() {
     } else if (!writeKey(key as string, value)) return false;
     ref.current = { ...cur, [key]: value };
     setD(ref.current);
+    if (API_LIVE && key === "collections") {
+      const q = queue.current;
+      const prev = (cur.collections ?? []).map((x, i) => JSON.stringify({ ...x, _i: i }));
+      const next = (value as Data["collections"]);
+      next.forEach((n, i) => {
+        if (!prev.includes(JSON.stringify({ ...n, _i: i }))) q.cols.add(n.id);
+      });
+      cur.collections.forEach((o) => {
+        if (!next.some((n) => n.id === o.id)) {
+          q.cols.delete(o.id);
+          q.dropCols.add(o.id);
+        }
+      });
+      if (q.timer) clearTimeout(q.timer);
+      q.timer = setTimeout(flush, 500);
+    }
     if (API_LIVE && (key === "products" || key === "stock")) {
       const q = queue.current;
       const prev = cur[key] as { id: string }[];
