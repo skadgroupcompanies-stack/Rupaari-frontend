@@ -127,7 +127,9 @@ async function refreshLive() {
 }
 /** If the sign-in cookie is gone or belongs to a customer, drop the saved admin session so the login page shows. */
 async function checkLogin() {
-  const r = await api<{ role: string | null }>("/me");
+  const r = await api<{ role: string | null }>("/me/");
+  // A slow or sleeping server (network error, 5xx) is not a reason to sign anyone out: only a clear "not signed in" is.
+  if (!r.ok && r.error.status !== 401 && r.error.status !== 403) return true;
   if (!r.ok || !r.data.role) {
     try {
       localStorage.removeItem(P + "session");
@@ -196,6 +198,11 @@ export function useAdminData() {
         const r = await pushProduct(p, cur.stock.find((s) => s.id === id));
         if (!r.ok) {
           failed = true;
+          if (r.error.status === 401) {
+            say(false, "Your admin sign-in has ended, so this was not saved. Please sign in again and repeat it.");
+            writeSession(null);
+            continue;
+          }
           say(false, r.error.message);
           continue;
         }
