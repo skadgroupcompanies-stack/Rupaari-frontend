@@ -65,6 +65,8 @@ function saveTokens(t: Tokens | null) {
     /* private mode: the cookie still works where the browser allows it */
   }
 }
+/** Fired when a request is refused because nobody is signed in and the sign-in could not be renewed. */
+export const AUTH_EXPIRED = "rupaari:auth-expired";
 const SIGN_IN_PATHS = new Set(["/auth/login", "/auth/register", "/auth/otp/verify", "/auth/google"]);
 
 let refreshing: Promise<boolean> | null = null;
@@ -113,6 +115,8 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<ApiResult<T
   try {
     let res = await send();
     if (res.status === 401 && retry && (await refresh())) res = await send();
+    // Still not signed in after trying to renew: tell the app (the admin panel then shows its login page).
+    if (res.status === 401 && retry && typeof window !== "undefined") window.dispatchEvent(new Event(AUTH_EXPIRED));
     const text = await res.text();
     let json: unknown = null;
     try {
