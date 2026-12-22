@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_LIVE, api } from "@/lib/api";
+import { API_LIVE, AUTH_EXPIRED, api } from "@/lib/api";
 import { loadOrders, orderEvent, saveOrders } from "@/lib/orders";
 import { loadLive, pushProduct, removeProduct } from "./apiAdmin";
 import { seedBanners, seedCollections, seedKurtiCollections, seedCoupons, seedCustMeta, seedLedger, seedOrders, seedProducts, seedSettings, seedStock, seedTeam } from "./seed";
@@ -231,10 +231,22 @@ export function useAdminData() {
         if (ok) void refreshLive();
       });
     read();
+    // Any request the server refuses as "not signed in" (and could not renew) sends the admin to the login page.
+    const expired = () => {
+      if (!API_LIVE) return;
+      try {
+        localStorage.removeItem(P + "session");
+      } catch {
+        /* ignore */
+      }
+      window.dispatchEvent(new Event(ADMIN_EVENT));
+    };
+    window.addEventListener(AUTH_EXPIRED, expired);
     window.addEventListener(ADMIN_EVENT, read);
     window.addEventListener(orderEvent, read);
     window.addEventListener("storage", read);
     return () => {
+      window.removeEventListener(AUTH_EXPIRED, expired);
       window.removeEventListener(ADMIN_EVENT, read);
       window.removeEventListener(orderEvent, read);
       window.removeEventListener("storage", read);
