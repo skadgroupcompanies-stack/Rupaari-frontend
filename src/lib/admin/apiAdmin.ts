@@ -186,17 +186,61 @@ export function fromApiProduct(a: ApiAdminProduct, id = a.id): { product: AdminP
   return { product, stock };
 }
 
+/* ---------- collections ---------- */
+interface ApiAdminCollection { id: string; slug: string; title: string; story: string; hero_url: string | null; sort_order: number; is_active: boolean; category: string; tone: string; seo_title: string; seo_description: string; product_ids: string[] }
+const colSlug = new Map<string, string>(); // admin collection id -> its slug on the server
+
+const fromApiCollection = (c: ApiAdminCollection): AdminCollection => ({
+  id: c.slug,
+  title: c.title,
+  story: c.story,
+  tone: (["wine", "burgundy", "gold", "taupe", "ivory"].includes(c.tone) ? c.tone : "burgundy") as AdminCollection["tone"],
+  heroImage: mediaUrl(c.hero_url) ?? "",
+  category: (["sarees", "kurtis", "gift-craft"].includes(c.category) ? c.category : "sarees") as CategorySlug,
+  active: c.is_active,
+  seoTitle: c.seo_title,
+  seoDescription: c.seo_description,
+  products: c.product_ids,
+});
+
+/** Saves one collection (details, products in order, hero picture). Run after the products are saved. */
+export async function pushCollection(c: AdminCollection, position: number): Promise<ApiResult<AdminCollection>> {
+  const slug = colSlug.get(c.id);
+  const productIds = c.products.map((id) => known.get(id)?.uuid ?? id);
+  const body = { title: c.title, story: c.story, is_active: c.active, category: c.category ?? "sarees", tone: c.tone, seo_title: c.seoTitle, seo_description: c.seoDescription, sort_order: position, product_ids: productIds, remove_hero: !c.heroImage };
+  const saved = slug ? await api<ApiAdminCollection>(`/admin/collections/${encodeURIComponent(slug)}`, { method: "PATCH", body }) : await api<ApiAdminCollection>("/admin/collections", { method: "POST", body: { ...body, slug: c.id } });
+  if (!saved.ok) return saved;
+  colSlug.set(c.id, saved.data.slug);
+  let latest = saved.data;
+  if (c.heroImage.startsWith("data:")) {
+    const form = new FormData();
+    form.append("file", await dataUrlToBlob(c.heroImage), `${saved.data.slug}-hero.jpg`);
+    const up = await api<ApiAdminCollection>(`/admin/collections/${encodeURIComponent(saved.data.slug)}/hero`, { method: "POST", body: form });
+    if (!up.ok) return up;
+    latest = up.data;
+  }
+  refreshApiCatalog();
+  return { ok: true, data: { ...fromApiCollection(latest), id: c.id } };
+}
+
+export async function removeCollection(id: string): Promise<ApiResult<null>> {
+  const slug = colSlug.get(id);
+  if (!slug) return { ok: true, data: null };
+  const r = await api(`/admin/collections/${encodeURIComponent(slug)}`, { method: "DELETE" });
+  if (!r.ok) return r;
+  colSlug.delete(id);
+  refreshApiCatalog();
+  return { ok: true, data: null };
+}
+
 /* ---------- loading ---------- */
-interface ApiCollection { slug: string; title: string; story: string; hero_media: string | null; seo_title: string; seo_description: string }
 export async function loadLive(): Promise<ApiResult<{ products: AdminProduct[]; stock: StockRow[]; collections: AdminCollection[] }>> {
-  const [pr, co] = await Promise.all([apiAll<ApiAdminProduct>("/admin/products"), apiAll<ApiCollection>("/collections")]);
+  const [pr, co] = await Promise.all([apiAll<ApiAdminProduct>("/admin/products"), apiAll<ApiAdminCollection>("/admin/collections")]);
   if (!pr.ok) return pr;
   const pairs = pr.data.map((a) => fromApiProduct(a));
   const products = pairs.map((x) => x.product);
-  const collections: AdminCollection[] = (co.ok ? co.data : []).map((c) => ({
-    id: c.slug, title: c.title, story: c.story, tone: "burgundy", heroImage: mediaUrl(c.hero_media) ?? "", category: "sarees", active: true,
-    seoTitle: c.seo_title, seoDescription: c.seo_description, products: products.filter((p) => p.collection === c.slug).map((p) => p.id),
-  }));
+  const collections = (co.ok ? co.data : []).map(fromApiCollection);
+  collections.forEach((c) => colSlug.set(c.id, c.id));
   pairs.forEach(({ product }) => known.set(product.id, { uuid: product.id, status: product.status }));
   return { ok: true, data: { products, stock: pairs.map((x) => x.stock), collections } };
 }
