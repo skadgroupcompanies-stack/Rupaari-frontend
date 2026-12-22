@@ -43,11 +43,43 @@ function messageFrom(body: unknown, fallback: string): string {
   return pick(b.details) ?? pick(b.message) ?? pick(b.detail) ?? pick(b.error) ?? pick(body) ?? fallback;
 }
 
+/* ---------- sign-in tokens ----------
+ * The backend sets httpOnly cookies when someone signs in. Browsers often refuse those between two different sites
+ * (the shop on rupaari.com and the server on onrender.com), so the tokens it also returns are kept and sent as an
+ * "Authorization" header. Either way of signing in works; the header is what makes it reliable. */
+const TOKENS = "rupaari.tokens";
+interface Tokens { access: string; refresh: string }
+function readTokens(): Tokens | null {
+  try {
+    const t = JSON.parse(localStorage.getItem(TOKENS) || "null") as Tokens | null;
+    return t && t.access ? t : null;
+  } catch {
+    return null;
+  }
+}
+function saveTokens(t: Tokens | null) {
+  try {
+    if (t) localStorage.setItem(TOKENS, JSON.stringify(t));
+    else localStorage.removeItem(TOKENS);
+  } catch {
+    /* private mode: the cookie still works where the browser allows it */
+  }
+}
+const SIGN_IN_PATHS = new Set(["/auth/login", "/auth/register", "/auth/otp/verify", "/auth/google"]);
+
 let refreshing: Promise<boolean> | null = null;
-/** Trades the refresh cookie for a new access cookie. Several callers share one request. */
+/** Trades the refresh token for a new access token. Several callers share one request. */
 function refresh(): Promise<boolean> {
-  refreshing ??= fetch(`${V1}/auth/token/refresh`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" })
-    .then((r) => r.ok)
+  refreshing ??= fetch(`${V1}/auth/token/refresh`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: readTokens()?.refresh }) })
+    .then(async (r) => {
+      if (!r.ok) {
+        saveTokens(null);
+        return false;
+      }
+      const j = (await r.json().catch(() => null)) as Partial<Tokens> | null;
+      if (j?.access) saveTokens({ access: j.access, refresh: j.refresh ?? readTokens()?.refresh ?? "" });
+      return true;
+    })
     .catch(() => false)
     .finally(() => {
       refreshing = null;
@@ -67,13 +99,17 @@ interface Opts {
 export async function api<T>(path: string, opts: Opts = {}): Promise<ApiResult<T>> {
   if (!API_LIVE) return { ok: false, error: { status: 0, code: "not_configured", message: "The store server isn't connected yet." } };
   const { method = "GET", body, headers = {}, retry = true } = opts;
-  const send = () =>
-    fetch(`${V1}${path}`, {
+  const outBody = path === "/auth/logout" && readTokens() ? { refresh: readTokens()!.refresh } : body;
+  const send = () => {
+    const tk = readTokens();
+    return fetch(`${V1}${path}`, {
       method,
       credentials: "include",
-      headers: { Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      // a FormData body (picture upload) is sent as it is; the browser adds the multipart boundary itself
+      headers: { Accept: "application/json", ...(outBody !== undefined && !(outBody instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...(tk ? { Authorization: `Bearer ${tk.access}` } : {}), ...headers },
+      body: outBody === undefined ? undefined : outBody instanceof FormData ? outBody : JSON.stringify(outBody),
     });
+  };
   try {
     let res = await send();
     if (res.status === 401 && retry && (await refresh())) res = await send();
@@ -84,7 +120,13 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<ApiResult<T
     } catch {
       /* not JSON */
     }
-    if (res.ok) return { ok: true, data: json as T };
+    if (res.ok) {
+      const j = json as Partial<Tokens> | null;
+      if (SIGN_IN_PATHS.has(path) && j?.access && j.refresh) saveTokens({ access: j.access, refresh: j.refresh });
+      if (path === "/auth/logout") saveTokens(null);
+      return { ok: true, data: json as T };
+    }
+    if (res.status === 401) return { ok: false, error: { status: 401, code: "not_authenticated", message: "Please sign in to continue.", details: json } };
     const code = json && typeof json === "object" && typeof (json as { code?: unknown }).code === "string" ? (json as { code: string }).code : `http_${res.status}`;
     return { ok: false, error: { status: res.status, code, message: messageFrom(json, res.status >= 500 ? "Something went wrong on our side. Please try again." : "That didn't work."), details: json } };
   } catch {
