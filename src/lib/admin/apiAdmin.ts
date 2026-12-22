@@ -1,6 +1,6 @@
 // Admin panel <-> backend. Turns the admin form's product (AdminProduct + StockRow) into the backend's
 // product, colour/size variants, stock and pictures, and back. Used only when NEXT_PUBLIC_API_URL is set.
-import { api, apiAll, API_ORIGIN, mediaUrl, type ApiResult } from "@/lib/api";
+import { api, apiAll, mediaUrl, type ApiResult } from "@/lib/api";
 import { refreshApiCatalog, toTone, toWeave } from "@/lib/catalog";
 import { KURTI_SIZES, weaveFilters, type CategorySlug, type OccasionSlug } from "@/lib/products";
 import { FABRICS } from "@/lib/kurti";
@@ -229,8 +229,8 @@ async function syncImages(uuid: string, p: AdminProduct, server: ApiMediaA[]): P
         form.append("color_name", g.colour);
         form.append("sort_order", String(i));
         form.append("is_primary", img.primary ? "true" : "false");
-        const res = await fetch(`${API_ORIGIN}/api/v1/admin/products/${uuid}/media`, { method: "POST", credentials: "include", body: form });
-        if (!res.ok) return { ok: false, error: { status: res.status, code: "upload", message: "A picture could not be uploaded. Try a smaller image." } };
+        const up = await api(`/admin/products/${uuid}/media`, { method: "POST", body: form });
+        if (!up.ok) return up.error.status === 401 ? up : { ok: false, error: { ...up.error, message: `A picture could not be uploaded. ${up.error.message}` } };
       }
     }
   }
