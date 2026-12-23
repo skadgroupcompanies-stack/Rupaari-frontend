@@ -3,14 +3,42 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { blankProduct, makeSku } from "@/lib/admin/seed";
-import type { AdminProduct, ProductStatus, ProductVariant } from "@/lib/admin/types";
+import { availableOf, stockState } from "@/lib/admin/stock";
+import type { AdminProduct, ProductStatus, ProductVariant, StockRow } from "@/lib/admin/types";
 import { FABRICS, LENGTHS, NECKS, SLEEVES, STYLES, WEAR } from "@/lib/kurti";
 import { KURTI_SIZES, categories, occasions, weaveFilters, type OccasionSlug, type WeaveSlug } from "@/lib/products";
 import { useAdmin } from "./AdminShell";
 import ImageUploader from "./ImageUploader";
-import { Btn, Card, Check, Field, PageHeader, StatusBadge, Tabs, money, slugify, toNum, uid } from "./ui";
+import { Badge, Btn, Card, Check, Field, PageHeader, StatusBadge, Tabs, money, slugify, toNum, uid } from "./ui";
 
 type Tab = "basics" | "details" | "sizes" | "pricing" | "colours" | "media" | "seo";
+
+function StockInput({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => {
+    setText((cur) => (cur === "" && value === 0 ? cur : String(value)));
+  }, [value]);
+  return (
+    <input
+      className="adm-in"
+      type="text"
+      inputMode="numeric"
+      placeholder="0"
+      value={text}
+      onFocus={() => {
+        if (text === "0") setText("");
+      }}
+      onChange={(e) => {
+        const digits = e.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+        setText(digits);
+        onChange(digits === "" ? 0 : Number(digits));
+      }}
+      onBlur={() => {
+        if (text === "") setText("0");
+      }}
+    />
+  );
+}
 
 /** Missing items that block publishing. */
 export const missingFor = (p: AdminProduct): string[] => {
@@ -27,10 +55,12 @@ export const missingFor = (p: AdminProduct): string[] => {
 };
 
 export default function ProductForm({ id }: { id?: string }) {
-  const { d, set, can, why, log, toast, confirm } = useAdmin();
+  const { d, set, session, can, why, log, toast, confirm } = useAdmin();
   const router = useRouter();
   const existing = id ? d.products.find((p) => p.id === id) : undefined;
+  const existingStock = id ? d.stock.find((s) => s.id === id) : undefined;
   const [p, setP] = useState<AdminProduct>(() => existing ?? { ...blankProduct(), id: uid("prd") });
+  const [stk, setStk] = useState<StockRow>(() => existingStock ?? { id: p.id, onHand: 1, reserved: 0, reorder: 0 });
   const [tab, setTab] = useState<Tab>("basics");
   const [dirty, setDirty] = useState(false);
   const [touchedSlug, setTouchedSlug] = useState(!!existing);
@@ -41,7 +71,8 @@ export default function ProductForm({ id }: { id?: string }) {
   // With the backend, the saved product comes back from the database (pictures become stored files): show that version.
   useEffect(() => {
     if (existing && !dirty) setP(existing);
-  }, [existing]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (existingStock && !dirty) setStk(existingStock);
+  }, [existing, existingStock]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!dirty) return;
@@ -58,6 +89,23 @@ export default function ProductForm({ id }: { id?: string }) {
     });
     setDirty(true);
   };
+  const upStock = (patch: Partial<StockRow>) => {
+    setStk((cur) => ({ ...cur, ...patch }));
+    setDirty(true);
+  };
+  const upSizeStock = (size: string, qty: number) => {
+    const val = Math.max(0, Math.floor(qty || 0));
+    setStk((cur) => {
+      const sizes = { ...(cur.sizes ?? {}), [size]: val };
+      const onHand = p.sizes.reduce((sum, s) => sum + (sizes[s] ?? 0), 0);
+      return { ...cur, sizes, onHand };
+    });
+    setP((cur) => ({
+      ...cur,
+      soldOutSizes: val === 0 ? Array.from(new Set([...cur.soldOutSizes, size])) : cur.soldOutSizes.filter((x) => x !== size),
+    }));
+    setDirty(true);
+  };
 
   const save = (status?: ProductStatus) => {
     const next: AdminProduct = { ...p, status: status ?? p.status, updatedAt: new Date().toISOString() };
@@ -71,12 +119,32 @@ export default function ProductForm({ id }: { id?: string }) {
     if (d.products.some((x) => x.id !== next.id && x.slug === next.slug)) return toast("Another product already uses this URL slug.", "err");
     const ok = set("products", (prev) => (prev.some((x) => x.id === next.id) ? prev.map((x) => (x.id === next.id ? next : x)) : [next, ...prev]));
     if (!ok) return toast("Storage is full. Use smaller or fewer images.", "err");
-    if (isNew) {
-      set("stock", (prev) => [...prev, { id: next.id, onHand: next.stockModel === "one_of_one" ? 1 : 0, reserved: 0, reorder: next.stockModel === "multi" ? 5 : 0, sizes: next.sizes.length ? Object.fromEntries(next.sizes.map((s) => [s, 0])) : undefined }]);
+    const sized = next.sizes.length > 0;
+    const sizeMap = sized
+      ? Object.fromEntries(next.sizes.map((s) => [s, Math.max(0, Math.floor(stk.sizes?.[s] ?? 0))]))
+      : undefined;
+    const onHand = sized
+      ? Object.values(sizeMap!).reduce((a, b) => a + b, 0)
+      : next.stockModel === "made_to_order"
+        ? 0
+        : Math.max(0, Math.floor(stk.onHand));
+    const savedStock: StockRow = {
+      id: next.id,
+      onHand,
+      reserved: existingStock?.reserved ?? 0,
+      reorder: next.stockModel === "multi" ? Math.max(0, Math.floor(stk.reorder)) : 0,
+      sizes: sizeMap,
+    };
+    set("stock", (prev) => (prev.some((s) => s.id === next.id) ? prev.map((s) => (s.id === next.id ? savedStock : s)) : [...prev, savedStock]));
+    if (isNew && onHand > 0) {
+      set("ledger", (prev) => [{ id: uid("mv"), at: new Date().toISOString(), productId: next.id, type: "receive", qty: onHand, by: session.name, note: "Opening stock" }, ...prev]);
+    } else if (!isNew && existingStock && onHand !== existingStock.onHand) {
+      set("ledger", (prev) => [{ id: uid("mv"), at: new Date().toISOString(), productId: next.id, type: "adjust", qty: onHand - existingStock.onHand, by: session.name, note: "Updated in product form" }, ...prev]);
     }
     log("Product", next.name, isNew ? "Created" : "Updated", next.status);
     setDirty(false);
     setP(next);
+    setStk(savedStock);
     toast(next.status === "live" ? "Published to the store catalogue" : "Saved");
     if (isNew) router.replace(`/admin/products/${next.id}`);
   };
@@ -147,7 +215,25 @@ export default function ProductForm({ id }: { id?: string }) {
             {tf({ k: "name", label: "Title", wide: true, req: true })}
             {tf({ k: "shortLine", label: "Short line", wide: true, req: true, hint: "One sentence shown on product cards." })}
             <Field label="Category">
-              <select className="adm-in" value={p.category} onChange={(e) => { const c = e.target.value as AdminProduct["category"]; up("category", c); if (!d.collections.some((x) => x.id === p.collection && (x.category ?? "sarees") === c)) up("collection", ""); if (c === "kurtis" && p.sizes.length === 0) up("sizes", [...KURTI_SIZES]); if (c !== "kurtis" && p.sizes.length) up("sizes", []); }}>
+              <select
+                className="adm-in"
+                value={p.category}
+                onChange={(e) => {
+                  const c = e.target.value as AdminProduct["category"];
+                  up("category", c);
+                  if (!d.collections.some((x) => x.id === p.collection && (x.category ?? "sarees") === c)) up("collection", "");
+                  if (c === "kurtis" && p.sizes.length === 0) {
+                    up("sizes", [...KURTI_SIZES]);
+                    const sizes = Object.fromEntries(KURTI_SIZES.map((s) => [s, stk.sizes?.[s] ?? 0]));
+                    upStock({ sizes, onHand: Object.values(sizes).reduce((a, b) => a + b, 0), reorder: stk.reorder || 5 });
+                    if (isNew && p.stockModel === "one_of_one") up("stockModel", "multi");
+                  }
+                  if (c !== "kurtis" && p.sizes.length) {
+                    up("sizes", []);
+                    upStock({ sizes: undefined });
+                  }
+                }}
+              >
                 {categories.map((c) => <option key={c.slug} value={c.slug}>{c.label}</option>)}
               </select>
             </Field>
@@ -227,37 +313,121 @@ export default function ProductForm({ id }: { id?: string }) {
         <Card title="Kurti sizing">
           <p className="adm-sub" style={{ marginBottom: 14 }}>Sizes shown on the product page, bag, checkout and orders. Sold-out sizes stay visible but cannot be chosen.</p>
           <div className="adm-form">
-            <Field label="Sizes offered" required><div className="adm-checks">{KURTI_SIZES.map((s) => <Check key={s} checked={p.sizes.includes(s)} onChange={() => { up("sizes", toggle(p.sizes, s)); if (p.sizes.includes(s)) up("soldOutSizes", p.soldOutSizes.filter((x) => x !== s)); }} label={s} />)}</div></Field>
+            <Field label="Sizes offered" required>
+              <div className="adm-checks">
+                {KURTI_SIZES.map((s) => (
+                  <Check
+                    key={s}
+                    checked={p.sizes.includes(s)}
+                    onChange={() => {
+                      const nextSizes = toggle(p.sizes, s);
+                      up("sizes", nextSizes);
+                      if (p.sizes.includes(s)) up("soldOutSizes", p.soldOutSizes.filter((x) => x !== s));
+                      const sizes = Object.fromEntries(nextSizes.map((sz) => [sz, stk.sizes?.[sz] ?? 0]));
+                      upStock({ sizes, onHand: Object.values(sizes).reduce((a, b) => a + b, 0) });
+                    }}
+                    label={s}
+                  />
+                ))}
+              </div>
+            </Field>
             <Field label="Sold out"><div className="adm-checks">{p.sizes.map((s) => <Check key={s} checked={p.soldOutSizes.includes(s)} onChange={() => up("soldOutSizes", toggle(p.soldOutSizes, s))} label={s} />)}</div></Field>
           </div>
         </Card>
       )}
 
       {cur === "pricing" && (
-        <Card title="Pricing and stock">
-          {priceLocked && <div className="adm-alert"><span>{why("price")}. Price and MRP are locked for your role.</span></div>}
-          <div className="adm-form">
-            {tf({ k: "sku", label: "SKU", req: true })}
-            <Field label="Price (₹)" required><input className="adm-in" type="number" min={0} disabled={priceLocked} value={p.price || ""} onChange={(e) => up("price", Number(toNum(e.target.value)) || 0)} /></Field>
-            <Field label="MRP (₹)" hint="Leave empty when there is no discount."><input className="adm-in" type="number" min={0} disabled={priceLocked} value={p.mrp} onChange={(e) => up("mrp", toNum(e.target.value))} /></Field>
-            <Field label="GST rate (%)"><input className="adm-in" type="number" min={0} value={p.gstRate} onChange={(e) => up("gstRate", Number(toNum(e.target.value)) || 0)} /></Field>
-            {tf({ k: "hsn", label: "HSN code" })}
-            <Field label="Stock model">
-              <select className="adm-in" value={p.stockModel} onChange={(e) => up("stockModel", e.target.value as AdminProduct["stockModel"])}>
-                <option value="one_of_one">One of one</option>
-                <option value="multi">Multiple pieces</option>
-                <option value="made_to_order">Made to order</option>
-              </select>
-            </Field>
-            {p.stockModel === "made_to_order" && <Field label="Lead time (days)"><input className="adm-in" type="number" min={1} value={p.leadTimeDays} onChange={(e) => up("leadTimeDays", toNum(e.target.value))} /></Field>}
-          </div>
-          {typeof p.mrp === "number" && p.mrp > p.price && p.price > 0 && <p className="adm-hint" style={{ marginTop: 12 }}>Shows {Math.round((1 - p.price / p.mrp) * 100)}% off ({money(p.mrp)} to {money(p.price)}).</p>}
-          <div style={{ marginTop: 16 }}>
-            <Check checked={!!p.soldOut} onChange={(v) => up("soldOut", v)} label="Mark this whole product out of stock (all colours)" />
-            <p className="adm-hint" style={{ marginTop: 6 }}>Shoppers can still open the page but cannot add it to the bag. To close one colour only, use the Colours tab.</p>
-          </div>
-          <p className="adm-hint" style={{ marginTop: 6 }}>Stock counts are managed on the Inventory screen.</p>
-        </Card>
+        <>
+          <Card title="Pricing">
+            {priceLocked && <div className="adm-alert"><span>{why("price")}. Price and MRP are locked for your role.</span></div>}
+            <div className="adm-form">
+              {tf({ k: "sku", label: "SKU", req: true })}
+              <Field label="Price (₹)" required><input className="adm-in" type="number" min={0} disabled={priceLocked} value={p.price || ""} onChange={(e) => up("price", Number(toNum(e.target.value)) || 0)} /></Field>
+              <Field label="MRP (₹)" hint="Leave empty when there is no discount."><input className="adm-in" type="number" min={0} disabled={priceLocked} value={p.mrp} onChange={(e) => up("mrp", toNum(e.target.value))} /></Field>
+              <Field label="GST rate (%)"><input className="adm-in" type="number" min={0} value={p.gstRate} onChange={(e) => up("gstRate", Number(toNum(e.target.value)) || 0)} /></Field>
+              {tf({ k: "hsn", label: "HSN code" })}
+              <Field label="Stock model">
+                <select
+                  className="adm-in"
+                  value={p.stockModel}
+                  onChange={(e) => {
+                    const m = e.target.value as AdminProduct["stockModel"];
+                    up("stockModel", m);
+                    if (isNew && p.sizes.length === 0) {
+                      if (m === "one_of_one" && stk.onHand === 0) upStock({ onHand: 1, reorder: 0 });
+                      else if (m === "multi" && stk.reorder === 0) upStock({ reorder: 5 });
+                    }
+                  }}
+                >
+                  <option value="one_of_one">One of one</option>
+                  <option value="multi">Multiple pieces</option>
+                  <option value="made_to_order">Made to order</option>
+                </select>
+              </Field>
+              {p.stockModel === "made_to_order" && <Field label="Lead time (days)"><input className="adm-in" type="number" min={1} value={p.leadTimeDays} onChange={(e) => up("leadTimeDays", toNum(e.target.value))} /></Field>}
+            </div>
+            {typeof p.mrp === "number" && p.mrp > p.price && p.price > 0 && <p className="adm-hint" style={{ marginTop: 12 }}>Shows {Math.round((1 - p.price / p.mrp) * 100)}% off ({money(p.mrp)} to {money(p.price)}).</p>}
+          </Card>
+
+          <Card
+            title="Stock"
+            actions={
+              p.soldOut ? (
+                <StatusBadge s="Out" label="Out of stock" />
+              ) : p.stockModel === "made_to_order" ? (
+                <Badge tone="blue">Made to order</Badge>
+              ) : (
+                <StatusBadge s={p.stockModel === "one_of_one" ? (availableOf(stk) > 0 ? "Available" : "Sold") : stockState(stk, p)} />
+              )
+            }
+          >
+            {p.stockModel === "made_to_order" ? (
+              <p className="adm-hint">Made-to-order pieces are available on order and do not track stock counts.</p>
+            ) : p.category === "kurtis" && p.sizes.length > 0 ? (
+              <>
+                <div className="adm-chips" style={{ marginBottom: 14 }}>
+                  <Badge tone="grey">On hand: {stk.onHand}</Badge>
+                  {!isNew && <Badge tone="grey">Reserved: {stk.reserved}</Badge>}
+                  <Badge tone={availableOf(stk) > 0 ? "green" : "red"}>Available: {availableOf(stk)}</Badge>
+                </div>
+                <div className="adm-form">
+                  {p.sizes.map((s) => (
+                    <Field key={s} label={`Size ${s}`}>
+                      <StockInput value={stk.sizes?.[s] ?? 0} onChange={(n) => upSizeStock(s, n)} />
+                    </Field>
+                  ))}
+                  <Field label="Reorder at" hint="Flags Low when total available drops to or below this count.">
+                    <StockInput value={stk.reorder} onChange={(n) => upStock({ reorder: n })} />
+                  </Field>
+                </div>
+              </>
+            ) : (
+              <>
+                {!isNew && (
+                  <div className="adm-chips" style={{ marginBottom: 14 }}>
+                    <Badge tone="grey">Reserved: {stk.reserved}</Badge>
+                    <Badge tone={availableOf(stk) > 0 ? "green" : "red"}>Available: {availableOf(stk)}</Badge>
+                  </div>
+                )}
+                <div className="adm-form">
+                  <Field label="Quantity on hand">
+                    <StockInput value={stk.onHand} onChange={(n) => upStock({ onHand: n })} />
+                  </Field>
+                  {p.stockModel === "multi" && (
+                    <Field label="Reorder at" hint="Flags Low when available drops to or below this count.">
+                      <StockInput value={stk.reorder} onChange={(n) => upStock({ reorder: n })} />
+                    </Field>
+                  )}
+                </div>
+              </>
+            )}
+            <div style={{ marginTop: 16 }}>
+              <Check checked={!!p.soldOut} onChange={(v) => up("soldOut", v)} label="Mark this whole product out of stock (all colours)" />
+              <p className="adm-hint" style={{ marginTop: 6 }}>Shoppers can still open the page but cannot add it to the bag. To close one colour only, use the Colours tab.</p>
+            </div>
+            <p className="adm-hint" style={{ marginTop: 6 }}>You can also receive or adjust stock with a movement log on the Inventory screen.</p>
+          </Card>
+        </>
       )}
 
       {cur === "colours" && (

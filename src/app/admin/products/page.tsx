@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import DataTable, { FilterSelect, Toolbar, type Col } from "@/components/admin/DataTable";
 import { missingFor } from "@/components/admin/ProductForm";
-import { Btn, Field, Modal, PageHeader, StatusBadge, money, productThumb, slugify, uid, useQ } from "@/components/admin/ui";
+import { Badge, Btn, Field, Modal, PageHeader, StatusBadge, money, productThumb, slugify, uid, useQ } from "@/components/admin/ui";
 import { useAdmin } from "@/components/admin/AdminShell";
 import { parseCsv } from "@/lib/admin/export";
 import { blankProduct, makeSku } from "@/lib/admin/seed";
 import { demoCatalogue, isDemo } from "@/lib/admin/demo";
-import { availableOf } from "@/lib/admin/stock";
-import type { AdminProduct, ProductStatus } from "@/lib/admin/types";
+import { availableOf, stockState } from "@/lib/admin/stock";
+import type { AdminProduct, ProductStatus, StockRow } from "@/lib/admin/types";
 import { categories, type CategorySlug } from "@/lib/products";
 import { fmtShort } from "@/lib/orders";
 
@@ -20,17 +20,29 @@ export default function Products() {
   const { d, set, can, why, log, toast, confirm } = useAdmin();
   const q = useQ();
   const term = q.get("q").toLowerCase();
-  const [status, cat, col] = [q.get("status"), q.get("category"), q.get("collection")];
+  const [status, cat, col, stockFilter] = [q.get("status"), q.get("category"), q.get("collection"), q.get("stock")];
   const [imp, setImp] = useState(false);
   const [text, setText] = useState("");
 
+  const stockMap = useMemo(() => new Map(d.stock.map((s) => [s.id, s])), [d.stock]);
+  const stockRow = (p: AdminProduct): StockRow => stockMap.get(p.id) ?? { id: p.id, onHand: 0, reserved: 0, reorder: 0 };
+  const effectiveStockState = (p: AdminProduct) => (p.soldOut ? "Out" : stockState(stockRow(p), p));
   const stockOf = (p: AdminProduct) => {
-    const r = d.stock.find((s) => s.id === p.id);
-    return !r ? 0 : p.stockModel === "made_to_order" ? -1 : availableOf(r);
+    if (p.soldOut) return 0;
+    const r = stockRow(p);
+    return p.stockModel === "made_to_order" ? -1 : availableOf(r);
   };
   const rows = useMemo(
-    () => d.products.filter((p) => (!status || p.status === status) && (!cat || p.category === cat) && (!col || p.collection === col) && (!term || `${p.name} ${p.sku}`.toLowerCase().includes(term))),
-    [d.products, status, cat, col, term],
+    () =>
+      d.products.filter(
+        (p) =>
+          (!status || p.status === status) &&
+          (!cat || p.category === cat) &&
+          (!col || p.collection === col) &&
+          (!stockFilter || (p.soldOut ? "Out" : stockState(stockMap.get(p.id) ?? { id: p.id, onHand: 0, reserved: 0, reorder: 0 }, p)) === stockFilter) &&
+          (!term || `${p.name} ${p.sku}`.toLowerCase().includes(term)),
+      ),
+    [d.products, stockMap, status, cat, col, stockFilter, term],
   );
 
   const setStatus = (ids: string[], next: ProductStatus) => {
@@ -109,11 +121,72 @@ export default function Products() {
   };
 
   const cols: Col<AdminProduct>[] = [
-    { key: "name", label: "Product", sort: (p) => p.name, csv: (p) => p.name, render: (p) => (<div className="adm-cell-main">{productThumb(p)}<div><Link href={`/admin/products/${p.id}`} className="adm-link">{p.name}</Link><small>{p.sku}</small></div></div>) },
+    {
+      key: "name",
+      label: "Product",
+      sort: (p) => p.name,
+      csv: (p) => p.name,
+      render: (p) => {
+        const r = stockRow(p);
+        return (
+          <div>
+            <div className="adm-cell-main">
+              {productThumb(p)}
+              <div>
+                <Link href={`/admin/products/${p.id}`} className="adm-link">{p.name}</Link>
+                <small>{p.sku}</small>
+              </div>
+            </div>
+            {p.sizes.length > 0 && (
+              <div className="adm-chips" style={{ marginTop: 8 }}>
+                {p.sizes.map((s) => {
+                  const count = r.sizes?.[s] ?? 0;
+                  const soldSize = p.soldOut || p.soldOutSizes.includes(s) || count === 0;
+                  return (
+                    <Badge key={s} tone={soldSize ? "red" : count <= 2 ? "amber" : "grey"}>
+                      {s}: {count}
+                    </Badge>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
     { key: "cat", label: "Category", sort: (p) => p.category, hideOnMobile: true, render: (p) => categories.find((c) => c.slug === p.category)?.label },
     { key: "col", label: "Collection", sort: (p) => p.collection, hideOnMobile: true, csv: (p) => p.collection, render: (p) => d.collections.find((c) => c.id === p.collection)?.title ?? "None" },
     { key: "price", label: "Price", sort: (p) => p.price, className: "r", render: (p) => money(p.price) },
-    { key: "stock", label: "Available", sort: stockOf, className: "r", csv: stockOf, render: (p) => (stockOf(p) < 0 ? "Made to order" : stockOf(p)) },
+    {
+      key: "stock",
+      label: "Stock",
+      sort: stockOf,
+      className: "r",
+      csv: (p) => (p.soldOut ? 0 : stockOf(p) < 0 ? "Made to order" : stockOf(p)),
+      render: (p) => {
+        if (p.soldOut) return <StatusBadge s="Out" label="Out of stock" />;
+        if (p.stockModel === "made_to_order") {
+          return (
+            <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
+              <Badge tone="blue">Made to order</Badge>
+              {p.leadTimeDays ? <small style={{ color: "var(--mut)" }}>{p.leadTimeDays}d lead</small> : null}
+            </div>
+          );
+        }
+        const r = stockRow(p);
+        const avail = availableOf(r);
+        const stateLabel = p.stockModel === "one_of_one" ? (avail > 0 ? "Available" : "Sold") : effectiveStockState(p);
+        return (
+          <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span>{avail}</span>
+              <StatusBadge s={stateLabel} />
+            </div>
+            {r.reserved > 0 && <small style={{ color: "var(--mut)" }}>{r.onHand} on hand · {r.reserved} res.</small>}
+          </div>
+        );
+      },
+    },
     { key: "status", label: "Status", sort: (p) => p.status, render: (p) => <StatusBadge s={p.status} /> },
     { key: "upd", label: "Updated", sort: (p) => p.updatedAt, hideOnMobile: true, csv: (p) => p.updatedAt, render: (p) => fmtShort(p.updatedAt) },
     { key: "act", label: "", csv: () => "", render: (p) => (<div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}><Btn size="sm" variant="ghost" icon="copy" onClick={() => duplicate(p)}>Duplicate</Btn><Btn size="sm" variant="danger" icon="trash" disabled={!can("delete")} title={why("delete")} onClick={() => del([p.id])}>Delete</Btn></div>) },
@@ -126,6 +199,7 @@ export default function Products() {
         <FilterSelect param="status" label="All statuses" options={[{ value: "live", label: "Live" }, { value: "draft", label: "Draft" }, { value: "archived", label: "Archived" }]} />
         <FilterSelect param="category" label="All categories" options={categories.map((c) => ({ value: c.slug, label: c.label }))} />
         <FilterSelect param="collection" label="All collections" options={d.collections.map((c) => ({ value: c.id, label: c.title }))} />
+        <FilterSelect param="stock" label="All stock states" options={[{ value: "OK", label: "OK" }, { value: "Low", label: "Low" }, { value: "Out", label: "Out of stock" }]} />
       </Toolbar>
       <DataTable
         rows={rows}

@@ -86,7 +86,22 @@ export default function Inventory() {
                 </select>
               </Field>
             )}
-            <Field label={act.mode === "receive" ? "Pieces received" : "New count on hand"}><input className="adm-in" type="number" min={0} value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
+            <Field label={act.mode === "receive" ? "Pieces received" : "New count on hand"}>
+              <input
+                className="adm-in"
+                type="text"
+                inputMode="numeric"
+                placeholder="0"
+                value={qty}
+                onFocus={() => {
+                  if (qty === "0") setQty("");
+                }}
+                onChange={(e) => setQty(e.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""))}
+                onBlur={() => {
+                  if (act.mode === "adjust" && qty === "") setQty("0");
+                }}
+              />
+            </Field>
             <Field label={act.mode === "adjust" ? "Reason (required)" : "Note (optional)"}>
               {act.mode === "adjust" ? (
                 <select className="adm-in" value={note} onChange={(e) => setNote(e.target.value)}><option value="">Choose a reason</option>{["Stock count correction", "Damaged", "Lost", "Found", "Sample or photoshoot"].map((r) => <option key={r}>{r}</option>)}</select>

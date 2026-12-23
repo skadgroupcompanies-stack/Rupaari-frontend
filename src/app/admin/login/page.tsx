@@ -23,7 +23,7 @@ function Login() {
   const router = useRouter();
   const sp = useSearchParams();
   const [role, setRole] = useState<Role>("owner");
-  const [email, setEmail] = useState("owner@rupaari.example");
+  const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,7 +34,6 @@ function Login() {
 
   const pick = (r: Role) => {
     setRole(r);
-    setEmail(`${r}@rupaari.example`);
   };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
