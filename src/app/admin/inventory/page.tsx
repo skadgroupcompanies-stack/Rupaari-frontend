@@ -49,7 +49,32 @@ export default function Inventory() {
     }));
     if (!ok) return toast("Storage is full. Remove large product images and try again.", "err");
     set("ledger", (prev) => [{ id: uid("mv"), at: new Date().toISOString(), productId: row.p.id, size: sized ? size : undefined, type: mode, qty: mode === "receive" ? n : delta, by: session.name, note: note.trim() || undefined }, ...prev]);
-    if (sized) set("products", (prev) => prev.map((p) => (p.id === row.p.id ? { ...p, soldOutSizes: after === 0 ? Array.from(new Set([...p.soldOutSizes, size])) : p.soldOutSizes.filter((x) => x !== size) } : p)));
+    if (sized) {
+      set("products", (prev) =>
+        prev.map((p) =>
+          p.id === row.p.id
+            ? {
+                ...p,
+                ...(after > 0 ? { soldOut: false, colourSoldOut: false } : {}),
+                soldOutSizes: after === 0 ? Array.from(new Set([...p.soldOutSizes, size])) : p.soldOutSizes.filter((x) => x !== size),
+              }
+            : p,
+        ),
+      );
+    } else if (before === 0 && after > 0) {
+      set("products", (prev) =>
+        prev.map((p) =>
+          p.id === row.p.id
+            ? {
+                ...p,
+                soldOut: false,
+                colourSoldOut: false,
+                ...(p.variants?.length && p.variants.every((v) => v.soldOut) ? { variants: p.variants.map((v) => ({ ...v, soldOut: false })) } : {}),
+              }
+            : p,
+        ),
+      );
+    }
     log("Stock", row.p.name, mode === "receive" ? `Received ${n}` : `Adjusted to ${after}`, note);
     toast(mode === "receive" ? `${n} received` : "Stock adjusted");
     setAct(null);

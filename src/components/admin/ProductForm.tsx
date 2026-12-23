@@ -133,12 +133,19 @@ export default function ProductForm({ id }: { id?: string }) {
       reorder: next.stockModel === "multi" ? Math.max(0, Math.floor(stk.reorder)) : 0,
       sizes: sizeMap,
     };
+    const prevOnHand = existingStock?.onHand ?? 0;
+    if (prevOnHand === 0 && onHand > 0) {
+      next.soldOut = false;
+      next.colourSoldOut = false;
+      if (next.variants?.length && next.variants.every((v) => v.soldOut)) {
+        next.variants = next.variants.map((v) => ({ ...v, soldOut: false }));
+      }
+    }
     if (!set("stock", (prev) => (prev.some((s) => s.id === next.id) ? prev.map((s) => (s.id === next.id ? savedStock : s)) : [...prev, savedStock]))) {
       return toast("Storage is full. Could not update inventory.", "err");
     }
     const ok = set("products", (prev) => (prev.some((x) => x.id === next.id) ? prev.map((x) => (x.id === next.id ? next : x)) : [next, ...prev]));
     if (!ok) return toast("Storage is full. Use smaller or fewer images.", "err");
-    const prevOnHand = existingStock?.onHand ?? 0;
     if (isNew && onHand > 0) {
       set("ledger", (prev) => [{ id: uid("mv"), at: new Date().toISOString(), productId: next.id, type: "receive", qty: onHand, by: session.name, note: "Opening stock" }, ...prev]);
     } else if (!isNew && onHand !== prevOnHand) {
