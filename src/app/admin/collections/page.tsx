@@ -28,7 +28,7 @@ export default function Collections() {
     if (!id) return;
     if (d.collections.some((c) => c.id === id)) return toast("A collection with that name exists.", "err");
     const c: AdminCollection = { id, title: title.trim(), story: "", tone: "burgundy", heroImage: "", active: false, seoTitle: title.trim(), seoDescription: "", products: [] };
-    set("collections", (prev) => [...prev, c]);
+    if (!set("collections", (prev) => [...prev, c])) return toast("Storage is full. Could not save collection.", "err");
     log("Collection", c.title, "Created");
     setOpen(false);
     setTitle("");

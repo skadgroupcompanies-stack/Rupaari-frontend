@@ -284,7 +284,12 @@ export function useAdminData() {
     const value = typeof next === "function" ? (next as (p: Data[typeof key]) => Data[typeof key])(cur[key]) : next;
     if (key === "orders") saveOrders(value as Data["orders"]);
     else if (API_LIVE && (key === "products" || key === "stock" || key === "collections")) {
-      // kept in memory and written through to the database, not in browser storage
+      live = {
+        products: live?.products ?? cur.products,
+        stock: live?.stock ?? cur.stock,
+        collections: live?.collections ?? cur.collections,
+        [key]: value,
+      };
     } else if (!writeKey(key as string, value)) return false;
     ref.current = { ...cur, [key]: value };
     setD(ref.current);
