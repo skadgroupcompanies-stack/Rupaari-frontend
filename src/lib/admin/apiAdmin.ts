@@ -59,7 +59,7 @@ export function toApiProduct(p: AdminProduct, stock: StockRow | undefined, statu
       )
     : cols.map((c, i) => {
         const sold = gone || c.soldOut;
-        const qty = p.stockModel === "one_of_one" ? 1 : p.stockModel === "made_to_order" ? 0 : stock?.onHand ?? 0;
+        const qty = p.stockModel === "one_of_one" ? (stock?.onHand ?? 1) : p.stockModel === "made_to_order" ? 0 : stock?.onHand ?? 0;
         return { sku: i === 0 ? base : `${base}-${code(c.name)}`, color_name: c.name, color_hex: c.hex, size: "", price: p.price, mrp: p.mrp || p.price, gst_rate: p.gstRate, hsn_code: p.hsn, on_hand: sold ? 0 : qty, reorder_level: stock?.reorder ?? 0 };
       });
   const group = FABRICS.find((g) => g.slug === p.fabricGroup);

@@ -117,8 +117,6 @@ export default function ProductForm({ id }: { id?: string }) {
       if (m.length) return toast(`Cannot publish yet. Missing: ${m.join(", ")}.`, "err");
     }
     if (d.products.some((x) => x.id !== next.id && x.slug === next.slug)) return toast("Another product already uses this URL slug.", "err");
-    const ok = set("products", (prev) => (prev.some((x) => x.id === next.id) ? prev.map((x) => (x.id === next.id ? next : x)) : [next, ...prev]));
-    if (!ok) return toast("Storage is full. Use smaller or fewer images.", "err");
     const sized = next.sizes.length > 0;
     const sizeMap = sized
       ? Object.fromEntries(next.sizes.map((s) => [s, Math.max(0, Math.floor(stk.sizes?.[s] ?? 0))]))
@@ -135,11 +133,16 @@ export default function ProductForm({ id }: { id?: string }) {
       reorder: next.stockModel === "multi" ? Math.max(0, Math.floor(stk.reorder)) : 0,
       sizes: sizeMap,
     };
-    set("stock", (prev) => (prev.some((s) => s.id === next.id) ? prev.map((s) => (s.id === next.id ? savedStock : s)) : [...prev, savedStock]));
+    if (!set("stock", (prev) => (prev.some((s) => s.id === next.id) ? prev.map((s) => (s.id === next.id ? savedStock : s)) : [...prev, savedStock]))) {
+      return toast("Storage is full. Could not update inventory.", "err");
+    }
+    const ok = set("products", (prev) => (prev.some((x) => x.id === next.id) ? prev.map((x) => (x.id === next.id ? next : x)) : [next, ...prev]));
+    if (!ok) return toast("Storage is full. Use smaller or fewer images.", "err");
+    const prevOnHand = existingStock?.onHand ?? 0;
     if (isNew && onHand > 0) {
       set("ledger", (prev) => [{ id: uid("mv"), at: new Date().toISOString(), productId: next.id, type: "receive", qty: onHand, by: session.name, note: "Opening stock" }, ...prev]);
-    } else if (!isNew && existingStock && onHand !== existingStock.onHand) {
-      set("ledger", (prev) => [{ id: uid("mv"), at: new Date().toISOString(), productId: next.id, type: "adjust", qty: onHand - existingStock.onHand, by: session.name, note: "Updated in product form" }, ...prev]);
+    } else if (!isNew && onHand !== prevOnHand) {
+      set("ledger", (prev) => [{ id: uid("mv"), at: new Date().toISOString(), productId: next.id, type: "adjust", qty: onHand - prevOnHand, by: session.name, note: "Updated in product form" }, ...prev]);
     }
     log("Product", next.name, isNew ? "Created" : "Updated", next.status);
     setDirty(false);

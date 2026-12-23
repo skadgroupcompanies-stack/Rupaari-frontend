@@ -119,10 +119,31 @@ type Live = { products: Data["products"]; stock: Data["stock"]; collections: Dat
 let live: Live | null = null;
 export const SYNC_EVENT = "rupaari:admin-sync";
 const say = (ok: boolean, message: string) => window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: { ok, message } }));
+const readOverrides = (): Record<string, Data["stock"][number]> => {
+  try {
+    const raw = localStorage.getItem(P + "stockOverrides");
+    return raw ? (JSON.parse(raw) as Record<string, Data["stock"][number]>) : {};
+  } catch {
+    return {};
+  }
+};
+const writeOverrides = (m: Record<string, Data["stock"][number]>) => {
+  try {
+    if (Object.keys(m).length === 0) localStorage.removeItem(P + "stockOverrides");
+    else localStorage.setItem(P + "stockOverrides", JSON.stringify(m));
+  } catch {
+    /* ignore */
+  }
+};
 async function refreshLive() {
   const r = await loadLive();
-  if (r.ok) live = r.data;
-  else if (r.error.status !== 401 && r.error.status !== 403) say(false, r.error.message);
+  if (r.ok) {
+    const ov = readOverrides();
+    live = {
+      ...r.data,
+      stock: r.data.stock.map((s) => ov[s.id] ?? s),
+    };
+  } else if (r.error.status !== 401 && r.error.status !== 403) say(false, r.error.message);
   window.dispatchEvent(new Event(ADMIN_EVENT));
 }
 /** If the sign-in cookie is gone or belongs to a customer, drop the saved admin session so the login page shows. */
@@ -195,7 +216,8 @@ export function useAdminData() {
         const cur = ref.current;
         const p = cur?.products.find((x) => x.id === id);
         if (!cur || !p) continue;
-        const r = await pushProduct(p, cur.stock.find((s) => s.id === id));
+        const sentStock = cur.stock.find((s) => s.id === id);
+        const r = await pushProduct(p, sentStock);
         if (!r.ok) {
           failed = true;
           if (r.error.status === 401) {
@@ -206,9 +228,15 @@ export function useAdminData() {
           say(false, r.error.message);
           continue;
         }
+        const ov = readOverrides();
+        const resolvedStock = sentStock && r.data.stock.onHand !== sentStock.onHand ? sentStock : r.data.stock;
+        if (sentStock && r.data.stock.onHand === sentStock.onHand && ov[id]) {
+          delete ov[id];
+          writeOverrides(ov);
+        }
         live = {
           products: (ref.current?.products ?? []).map((x) => (x.id === id ? r.data.product : x)),
-          stock: (ref.current?.stock ?? []).some((x) => x.id === id) ? (ref.current?.stock ?? []).map((x) => (x.id === id ? r.data.stock : x)) : [...(ref.current?.stock ?? []), r.data.stock],
+          stock: (ref.current?.stock ?? []).some((x) => x.id === id) ? (ref.current?.stock ?? []).map((x) => (x.id === id ? resolvedStock : x)) : [...(ref.current?.stock ?? []), resolvedStock],
           collections: ref.current?.collections ?? [],
         };
         window.dispatchEvent(new Event(ADMIN_EVENT));
@@ -255,6 +283,16 @@ export function useAdminData() {
       void checkLogin().then((ok) => {
         if (ok) void refreshLive();
       });
+    const onFocus = () => {
+      if (!API_LIVE) return;
+      const q = queue.current;
+      if (!q.busy && q.save.size === 0 && q.drop.size === 0 && q.cols.size === 0 && q.dropCols.size === 0) {
+        void refreshLive();
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") onFocus();
+    };
     read();
     // Any request the server refuses as "not signed in" (and could not renew) sends the admin to the login page.
     const expired = () => {
@@ -270,11 +308,15 @@ export function useAdminData() {
     window.addEventListener(ADMIN_EVENT, read);
     window.addEventListener(orderEvent, read);
     window.addEventListener("storage", read);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       window.removeEventListener(AUTH_EXPIRED, expired);
       window.removeEventListener(ADMIN_EVENT, read);
       window.removeEventListener(orderEvent, read);
       window.removeEventListener("storage", read);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, []);
 
@@ -306,6 +348,15 @@ export function useAdminData() {
           q.dropCols.add(o.id);
         }
       });
+      if (key === "stock") {
+        const ov = readOverrides();
+        const prevStock = cur.stock;
+        (value as Data["stock"]).forEach((n) => {
+          const old = prevStock.find((x) => x.id === n.id);
+          if (!old || !same(old, n)) ov[n.id] = n;
+        });
+        writeOverrides(ov);
+      }
       if (q.timer) clearTimeout(q.timer);
       q.timer = setTimeout(flush, 500);
     }
@@ -318,6 +369,15 @@ export function useAdminData() {
         if (!old || !same(old, n)) q.save.add(n.id);
       });
       if (key === "products") prev.forEach((o) => !next.some((n) => n.id === o.id) && (q.save.delete(o.id), q.drop.add(o.id)));
+      if (key === "stock") {
+        const ov = readOverrides();
+        const prevStock = cur.stock;
+        (value as Data["stock"]).forEach((n) => {
+          const old = prevStock.find((x) => x.id === n.id);
+          if (!old || !same(old, n)) ov[n.id] = n;
+        });
+        writeOverrides(ov);
+      }
       if (q.timer) clearTimeout(q.timer);
       q.timer = setTimeout(flush, 500);
     }

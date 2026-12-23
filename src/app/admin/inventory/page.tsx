@@ -41,12 +41,13 @@ export default function Inventory() {
     const before = sized ? row.r.sizes?.[size] ?? 0 : row.r.onHand;
     const after = mode === "receive" ? before + n : n;
     const delta = after - before;
-    set("stock", (prev) => prev.map((s) => {
+    const ok = set("stock", (prev) => prev.map((s) => {
       if (s.id !== row.r.id) return s;
       if (!sized) return { ...s, onHand: after };
       const sizes = { ...(s.sizes ?? {}), [size]: after };
       return { ...s, sizes, onHand: Object.values(sizes).reduce((a, b) => a + b, 0) };
     }));
+    if (!ok) return toast("Storage is full. Remove large product images and try again.", "err");
     set("ledger", (prev) => [{ id: uid("mv"), at: new Date().toISOString(), productId: row.p.id, size: sized ? size : undefined, type: mode, qty: mode === "receive" ? n : delta, by: session.name, note: note.trim() || undefined }, ...prev]);
     if (sized) set("products", (prev) => prev.map((p) => (p.id === row.p.id ? { ...p, soldOutSizes: after === 0 ? Array.from(new Set([...p.soldOutSizes, size])) : p.soldOutSizes.filter((x) => x !== size) } : p)));
     log("Stock", row.p.name, mode === "receive" ? `Received ${n}` : `Adjusted to ${after}`, note);
