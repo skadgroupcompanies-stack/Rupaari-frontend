@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { API_LIVE } from "@/lib/api";
 import { authIdent, safeNext, signIn, signInWithProvider, type Provider } from "@/lib/auth";
 import { guessCountry } from "@/lib/countries";
 import { identValue, type Ident } from "@/lib/identity";
@@ -60,7 +59,7 @@ export default function LoginForm() {
       }
     >
       <form className="au-fields" onSubmit={submit} noValidate>
-        <IdentField ident={ident} onChange={(i) => { setIdent(i); setErr(""); }} invalid={!!err && !id} phoneOnly={API_LIVE} />
+        <IdentField ident={ident} onChange={(i) => { setIdent(i); setErr(""); }} invalid={!!err && !id} />
         <PasswordField value={pw} onChange={(v) => { setPw(v); setErr(""); }} />
         <div className="au-row">
           <label className="rp-check au-check">
