@@ -7,9 +7,9 @@ import { API_LIVE } from "@/lib/api";
 import { authIdent, createAccount, idTaken, isPassword, safeNext, sendOtp, signInWithProvider, type Provider } from "@/lib/auth";
 import { DEMO, verifyCode } from "@/lib/checkout";
 import { guessCountry } from "@/lib/countries";
-import { identValue, idNoun, maskId, type Ident } from "@/lib/identity";
+import { identValue, idNoun, isLocalPhone, maskId, type Ident } from "@/lib/identity";
 import AuthShell from "./AuthShell";
-import { IdentField, PasswordField, SocialRow } from "./AuthFields";
+import { DialPhone, IdentField, PasswordField, SocialRow } from "./AuthFields";
 import { Icon } from "./Icon";
 import OtpBoxes from "./OtpBoxes";
 import { useSession } from "./useSession";
@@ -22,6 +22,7 @@ export default function SignupForm() {
   const [name, setName] = useState("");
   const [ident, setIdent] = useState<Ident>(authIdent());
   const [pw, setPw] = useState("");
+  const [mobile, setMobile] = useState(""); // optional
   const [agree, setAgree] = useState(false);
   const [step, setStep] = useState<"details" | "code">("details");
   const [code, setCode] = useState(["", "", "", "", "", ""]);
@@ -38,6 +39,7 @@ export default function SignupForm() {
     e.preventDefault();
     if (name.trim().length < 2) return setErr("Enter your full name.");
     if (!id) return setErr(ident.mode === "email" ? "Enter a valid email address." : "Enter a valid mobile number.");
+    if (API_LIVE && mobile && !isLocalPhone(mobile)) return setErr("Enter a valid mobile number, or leave it empty.");
     if (!isPassword(pw)) return setErr("Use at least 8 characters for your password.");
     if (!agree) return setErr("Please accept the Terms and Privacy Policy to continue.");
     if (idTaken(id)) return setErr("An account with these details already exists. Try signing in.");
@@ -60,7 +62,7 @@ export default function SignupForm() {
         return setErr(v.message ?? "That code didn't work.");
       }
     }
-    const r = await createAccount(name.trim(), id, pw, code.join(""));
+    const r = await createAccount(name.trim(), id, pw, code.join(""), mobile ? `${ident.dial}${mobile}` : "");
     setBusy(false);
     if (!r.ok) return setErr(r.message ?? "We couldn't create your account.");
     router.replace(next);
@@ -92,6 +94,12 @@ export default function SignupForm() {
             <input id="su-name" autoComplete="name" placeholder="Your full name" value={name} onChange={(e) => { setName(e.target.value); setErr(""); }} />
           </div>
           <IdentField id="su-id" ident={ident} onChange={(i) => { setIdent(i); setErr(""); }} phoneOnly={API_LIVE} />
+          {API_LIVE && (
+            <div className="rp-field">
+              <label htmlFor="su-mobile">Mobile Number (optional)</label>
+              <DialPhone id="su-mobile" dial={ident.dial} phone={mobile} onDial={(dial) => setIdent((i) => ({ ...i, dial }))} onPhone={(v) => { setMobile(v); setErr(""); }} />
+            </div>
+          )}
           <PasswordField id="su-pw" label="Create Password" placeholder="At least 8 characters" autoComplete="new-password" value={pw} onChange={(v) => { setPw(v); setErr(""); }} />
           <label className="rp-check au-check au-agree">
             <input type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); setErr(""); }} />
