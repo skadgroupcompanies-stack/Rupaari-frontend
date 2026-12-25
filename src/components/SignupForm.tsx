@@ -106,7 +106,7 @@ export default function SignupForm() {
         <div className="au-fields">
           <p className="ck-sent">Code sent to {maskId(id)} <button type="button" className="rp-link" onClick={() => setStep("details")}>Change {idNoun(id)}</button></p>
           <OtpBoxes value={code} onChange={setCode} onComplete={verify} />
-          <button type="button" className="rp-link" onClick={() => sendOtp(id)} disabled={busy}>Resend code</button>
+          <button type="button" className="rp-link" onClick={async () => { const r = await sendOtp(id); setErr(r.ok ? "" : r.message ?? "Couldn't send the code."); }} disabled={busy}>Resend code</button>
           {err && <p className="rp-err" role="alert"><Icon name="warning" />{err}</p>}
           <button type="button" className="btn au-btn" disabled={busy || !code.every(Boolean)} onClick={verify}>{busy ? "Creating account…" : "Verify & create account"}</button>
           {!API_LIVE && DEMO && <p className="au-demo">Demo: any 6-digit code works.</p>}
