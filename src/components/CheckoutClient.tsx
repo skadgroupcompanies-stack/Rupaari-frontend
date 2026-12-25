@@ -127,7 +127,7 @@ export default function CheckoutClient() {
     if (!user || !pay) return;
     if (pay === "cod" && !codSent) {
       setPayState("processing");
-      const r = await sendCodCode(user.id);
+      const r = await sendCodCode(addr.phone?.trim() || (user.id.includes("@") ? "" : user.id));
       setPayState("idle");
       if (!r.ok) return setFailMsg(r.message ?? "Could not send the code.");
       setCodSent(true);
@@ -393,7 +393,7 @@ export default function CheckoutClient() {
                   {!india && <p className="rp-hint">Cash on delivery and UPI are available for addresses in India only.</p>}
                   {API_LIVE && pay === "cod" && codSent && (
                     <div className="rp-field">
-                      <label htmlFor="cod-code">Enter the 6-digit code texted to {user?.id}</label>
+                      <label htmlFor="cod-code">Enter the 6-digit code texted to {user?.id.includes("@") ? "your mobile number" : user?.id}</label>
                       <input id="cod-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codCode} onChange={(e) => setCodCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
                     </div>
                   )}
