@@ -41,9 +41,12 @@ function Login() {
     if (API_LIVE) {
       if (!pw) return setErr("Enter your password.");
       setBusy(true);
-      const r = await api<{ user: { full_name: string; email: string | null; role: Role | null } }>("/auth/login", { method: "POST", body: { email: email.trim(), password: pw }, retry: false });
+      const r = await api<{ user: { full_name: string; email: string | null; role: Role | null } }>("/auth/login", { method: "POST", body: { email: email.trim(), password: pw, role }, retry: false });
       setBusy(false);
-      if (!r.ok) return setErr(r.error.status === 401 ? "Email or password is incorrect." : r.error.message);
+      if (!r.ok) {
+        const wrongRole = /selected role/i.test(JSON.stringify(r.error.details ?? ""));
+        return setErr(wrongRole ? `This account does not have the ${NAMES[role]} role. Pick your own Staff Role.` : r.error.status === 401 ? "Email or password is incorrect." : r.error.message);
+      }
       if (!r.data.user.role) {
         void api("/auth/logout", { method: "POST", body: {}, retry: false });
         return setErr("This account does not have back-office access.");
@@ -67,16 +70,17 @@ function Login() {
         <form className="adm-login-card" onSubmit={submit} noValidate>
           <div>
             <h1 className="adm-title">Sign in</h1>
-            <p className="adm-sub">{API_LIVE ? "Sign in with your staff email and password. Your role decides what you can open." : "Demo mode: pick a role to preview what that person sees. Any password works."}</p>
+            <p className="adm-sub">{API_LIVE ? "Pick your Staff Role, then sign in with your staff email and password." : "Demo mode: pick a role to preview what that person sees. Any password works."}</p>
           </div>
-          {!API_LIVE && <div className="adm-roles" role="radiogroup" aria-label="Role">
+          <p className="adm-sub"><b>Staff Roles</b></p>
+          <div className="adm-roles" role="radiogroup" aria-label="Staff Roles">
             {ROLES.map((r) => (
               <button key={r.id} type="button" role="radio" aria-checked={role === r.id} className={`adm-roleb ${role === r.id ? "is-on" : ""}`} onClick={() => pick(r.id)}>
                 <b>{r.label}</b>
                 <small>{BLURB[r.id]}</small>
               </button>
             ))}
-          </div>}
+          </div>
           <Field label="Email">
             <input className="adm-in" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
           </Field>
