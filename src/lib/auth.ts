@@ -151,11 +151,18 @@ export async function signIn(id: string, password: string, remember: boolean): P
 }
 
 /** Creates the account. With the backend, `otp` is the 6-digit code that was emailed. */
-export async function createAccount(name: string, id: string, password: string, otp = ""): Promise<{ ok: boolean; message?: string }> {
+export async function createAccount(name: string, id: string, password: string, otp = "", phone = ""): Promise<{ ok: boolean; message?: string }> {
   if (API_LIVE) {
     if (!isEmailId(id)) return { ok: false, message: "Please sign up with your email address." };
-    const r = await api<{ user: ApiUser }>("/auth/register", { method: "POST", body: { email: id, otp, full_name: name, password }, retry: false });
+    const r = await api<{ user: ApiUser }>("/auth/register", { method: "POST", body: { email: id, otp, full_name: name, password, ...(phone ? { phone } : {}) }, retry: false });
     if (!r.ok) return { ok: false, message: r.error.message };
+    if (phone) {
+      try {
+        localStorage.setItem(PROFILE_KEY(id), JSON.stringify({ altContact: phone })); // shown on My profile
+      } catch {
+        /* ignore */
+      }
+    }
     setSession(toUser(r.data.user, id), true);
     return { ok: true };
   }
