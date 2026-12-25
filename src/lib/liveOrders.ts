@@ -46,8 +46,11 @@ export async function fetchMyOrders(userId: string): Promise<ApiResult<Order[]>>
   return { ok: true, data: r.data.map((o) => mapOrder(o, userId)).filter((o): o is Order => o !== null) };
 }
 
-/** Texts a 6-digit code to the customer's own number, to confirm a cash-on-delivery order. */
-export async function sendCodCode(phone: string): Promise<{ ok: boolean; message?: string }> {
+/** Texts a 6-digit code to confirm a cash-on-delivery order: to the account's mobile number, else the delivery phone. */
+export async function sendCodCode(deliveryPhone: string): Promise<{ ok: boolean; message?: string }> {
+  const me = await api<{ phone: string | null }>("/me/");
+  const phone = (me.ok && me.data.phone) || deliveryPhone;
+  if (!phone) return { ok: false, message: "Add a phone number in the delivery address first." };
   const r = await api("/auth/otp/request", { method: "POST", body: { phone }, retry: false });
   return r.ok ? { ok: true } : { ok: false, message: r.error.message };
 }
@@ -89,6 +92,7 @@ let pending: { key: string; orderId: string } | null = null;
 
 /** Places a real order. Returns the saved order, or a message that is safe to show the customer. */
 export async function placeLiveOrder(a: PlaceArgs): Promise<{ ok: true; order: Order } | Fail> {
+  if (!deliveryPhone(a)) return { ok: false, message: "Add a phone number in the delivery address first." };
   if (a.addr.country !== "India") return { ok: false, message: "We deliver within India for now. Please choose an Indian address." };
   const key = JSON.stringify([a.userId, a.lines, a.addr, a.gift, a.pay === "cod"]);
   if (pending && pending.key !== key) {
@@ -101,6 +105,9 @@ export async function placeLiveOrder(a: PlaceArgs): Promise<{ ok: true; order: O
   if (typeof orderId !== "string") return orderId;
   return confirmServerOrder(a, orderId);
 }
+
+/** The phone in the address; a mobile-number sign-in can stand in for it, an email cannot. */
+const deliveryPhone = (a: PlaceArgs) => a.addr.phone?.trim() || (a.userId.includes("@") ? "" : a.userId);
 
 async function createServerOrder(a: PlaceArgs, key: string): Promise<string | Fail> {
   // 1. The server bag must hold exactly what is in the shopper's bag.
@@ -117,7 +124,7 @@ async function createServerOrder(a: PlaceArgs, key: string): Promise<string | Fa
   }
 
   // 2. Reserve the stock and create the order.
-  const address = { name: a.addr.name, phone: a.addr.phone || a.userId, line1: a.addr.line1, line2: a.addr.area, city: a.addr.city, state: a.addr.state, pincode: a.addr.pin, is_cod: a.pay === "cod" };
+  const address = { name: a.addr.name, phone: deliveryPhone(a), line1: a.addr.line1, line2: a.addr.area, city: a.addr.city, state: a.addr.state, pincode: a.addr.pin, is_cod: a.pay === "cod" };
   const start = await api<{ order_id: string }>("/checkout/start", { method: "POST", body: { shipping_address: address }, headers: { "Idempotency-Key": crypto.randomUUID() } });
   if (!start.ok) return { ok: false, message: start.error.message };
   pending = { key, orderId: start.data.order_id };
@@ -147,7 +154,7 @@ async function confirmServerOrder(a: PlaceArgs, orderId: string): Promise<{ ok: 
           amount: pay.data.amount,
           currency: "INR",
           name: "RUPAARI",
-          prefill: { contact: a.userId, name: a.addr.name },
+          prefill: { contact: deliveryPhone(a), name: a.addr.name },
           handler: (res: { razorpay_payment_id: string; razorpay_signature: string }) => resolve(res),
           modal: { ondismiss: () => resolve(null) },
         });
