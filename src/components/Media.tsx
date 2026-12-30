@@ -29,23 +29,26 @@ interface Props {
 export default function Media({ tone = "wine", image: imageProp, video: videoProp, poster: posterProp, alt: altProp, sizes = "100vw", priority = false, className = "", fit }: Props) {
   // Picks up replacements made in the admin (Site content); otherwise the built-in files are used.
   const { image, video, poster, alt = "" } = useSlot({ image: imageProp, video: videoProp, poster: posterProp, alt: altProp });
-  const [videoFailed, setVideoFailed] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedVideo, setFailedVideo] = useState<string | null>(null);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [tallSrc, setTallSrc] = useState<string | null>(null);
 
-  if (video && !videoFailed) {
+  const hasPos = /\b(relative|absolute|fixed|sticky)\b/.test(className);
+  const boxClass = `${hasPos ? "" : "relative "}overflow-hidden ${className}`.trim();
+
+  if (video && failedVideo !== video) {
     return (
-      <div className={`relative overflow-hidden ${className}`.trim()}>
-        <video className="absolute inset-0 h-full w-full object-cover" src={video} poster={poster} autoPlay muted loop playsInline preload="auto" aria-hidden="true" onError={() => setVideoFailed(true)} />
+      <div className={boxClass}>
+        <video className="absolute inset-0 h-full w-full object-cover" src={video} poster={poster} autoPlay muted loop playsInline preload="auto" aria-hidden="true" onError={() => setFailedVideo(video)} />
       </div>
     );
   }
   const src = image ?? (video ? poster : undefined);
-  if (src && !imageFailed) {
+  if (src && failedSrc !== src) {
     const contain = fit ? fit === "contain" : tallSrc === src;
     return (
-      <div className={`relative overflow-hidden ${className}`.trim()}>
-        <Image src={src} alt={alt} fill sizes={sizes} priority={priority} unoptimized={src.startsWith("http") || src.startsWith("data:")} className={contain ? "object-contain" : "kb object-cover"} onLoad={(e) => { const el = e.currentTarget; if (el.naturalHeight > el.naturalWidth * 1.2) setTallSrc(src); }} onError={() => setImageFailed(true)} />
+      <div className={boxClass}>
+        <Image src={src} alt={alt} fill sizes={sizes} priority={priority} unoptimized={src.startsWith("http") || src.startsWith("data:")} className={contain ? "object-contain" : "kb object-cover"} onLoad={(e) => { const el = e.currentTarget; if (el.naturalHeight > el.naturalWidth * 1.2) setTallSrc(src); }} onError={() => setFailedSrc(src)} />
       </div>
     );
   }

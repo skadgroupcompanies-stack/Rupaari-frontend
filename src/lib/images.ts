@@ -29,7 +29,7 @@ export const productSlot = (product: Pick<Product, "id" | "name"> & { image?: st
 
 export const images = {
   /** Home hero: 16:9 (video 1920x1080, poster still 2560x1440) */
-  hero: v("/videos/hero2.mp4", "Silk saree with gold zari border"),
+  hero: v("/videos/hero2.mp4", "", "Silk saree with gold zari border"),
 
   /** Header "Sarees" menu feature card (The Bridal Edit): 3:2 (1200x800) */
   nav: {
