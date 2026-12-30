@@ -64,19 +64,7 @@ const PROVIDERS: { key: Provider; label: string }[] = [
   { key: "facebook", label: "Facebook" },
 ];
 
-/** "OR" divider followed by Google / Apple / Facebook. */
-export function SocialRow({ onPick, busy, verb = "Continue" }: { onPick: (p: Provider) => void; busy?: boolean; verb?: string }) {
-  return (
-    <>
-      <p className="au-or"><span>or</span></p>
-      <div className="au-social" role="group" aria-label={`${verb} with`}>
-        {PROVIDERS.map((p) => (
-          <button key={p.key} type="button" className="btn btn-secondary au-btn" disabled={busy} onClick={() => onPick(p.key)} aria-label={`${verb} with ${p.label}`}>
-            {(() => { const Mark = MARK[p.key]; return <Mark className="au-mark" />; })()}
-            <span>{p.label}</span>
-          </button>
-        ))}
-      </div>
-    </>
-  );
+/** Social sign-in row: hidden while OAuth providers are not configured in production. */
+export function SocialRow({ onPick: _onPick, busy: _busy, verb: _verb = "Continue" }: { onPick: (p: Provider) => void; busy?: boolean; verb?: string }) {
+  return null;
 }

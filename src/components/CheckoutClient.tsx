@@ -133,7 +133,7 @@ export default function CheckoutClient() {
       setCodSent(true);
       return setFailMsg("");
     }
-    if (pay === "cod" && !/^\d{6}$/.test(codCode)) return setFailMsg("Enter the 6-digit code we texted you.");
+    if (pay === "cod" && !/^\d{6}$/.test(codCode)) return setFailMsg("Enter the 6-digit code sent to your email.");
     setFailMsg("");
     setPayState("processing");
     const r = await placeLiveOrder({
@@ -393,7 +393,7 @@ export default function CheckoutClient() {
                   {!india && <p className="rp-hint">Cash on delivery and UPI are available for addresses in India only.</p>}
                   {API_LIVE && pay === "cod" && codSent && (
                     <div className="rp-field">
-                      <label htmlFor="cod-code">Enter the 6-digit code texted to {user?.id.includes("@") ? "your mobile number" : user?.id}</label>
+                      <label htmlFor="cod-code">Enter the 6-digit code sent to your email</label>
                       <input id="cod-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codCode} onChange={(e) => setCodCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
                     </div>
                   )}

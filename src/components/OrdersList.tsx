@@ -1,31 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect } from "react";
-import { DEMO } from "@/lib/checkout";
-import { PAY_LABEL, STAGES, demoOrder, fmtDate, itemKey, itemMeta, loadOrders, nextOrderId, saveOrders } from "@/lib/orders";
+import { PAY_LABEL, STAGES, fmtDate, itemKey, itemMeta } from "@/lib/orders";
 import { money } from "@/lib/products";
 import Crumbs from "./Crumbs";
 import { Icon } from "./Icon";
 import { Thumb } from "./OrderParts";
 import { useOrders } from "./useOrders";
-import { useSession } from "./useSession";
 
 export default function OrdersList() {
   const { orders, ready } = useOrders();
-  const { user } = useSession();
-  const sp = useSearchParams();
-  const router = useRouter();
-
-  // Demo only: /account/orders?seed=1 adds the sample order from the design so every state can be reviewed.
-  useEffect(() => {
-    if (DEMO && sp.get("seed") === "1") {
-      const existing = loadOrders();
-      saveOrders([{ ...demoOrder(nextOrderId(existing)), userId: user?.id }, ...existing]);
-      router.replace("/account/orders");
-    }
-  }, [sp, router, user]);
 
   return (
     <div className="rp-page">
@@ -48,7 +32,7 @@ export default function OrdersList() {
                     <h2 className="ol-id">Order #{o.id}</h2>
                     <p>{fmtDate(o.placedAt)} · {o.items.reduce((n, i) => n + i.qty, 0)} items</p>
                   </div>
-                  <span className="rp-badge rp-badge--dot"><i aria-hidden="true" />{STAGES[o.stage]}</span>
+                  <span className="rp-badge rp-badge--dot"><i aria-hidden="true" />{o.cancelled ? "Cancelled" : STAGES[o.stage]}</span>
                 </header>
                 <div className="ol-body">
                   <ul className="ol-items">

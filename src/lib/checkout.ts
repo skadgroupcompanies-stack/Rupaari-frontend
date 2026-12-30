@@ -17,7 +17,7 @@ export const shippingFor = (country: string) => {
   } catch {
     /* fall back to the placeholder rates */
   }
-  return country === "India" ? 150 : 2500;
+  return country === "India" ? (process.env.NEXT_PUBLIC_API_URL ? 250 : 150) : 2500;
 };
 /** Cash on delivery and UPI only work for addresses in India. */
 export const indiaOnly = (country: string) => country === "India";

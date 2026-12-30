@@ -5,25 +5,11 @@ import AIcon from "@/components/admin/AIcon";
 import { Badge, Btn, Card, Field, PageHeader, Tabs, Toggle } from "@/components/admin/ui";
 import { useAdmin } from "@/components/admin/AdminShell";
 import { compressImage } from "@/lib/admin/export";
+import { API_LIVE, api } from "@/lib/api";
 import { images, type Slot } from "@/lib/images";
-import { applySlot, delBlob, isStoredVideo, listSlots, SLOT_GROUPS, putBlob, TEXT_DEFAULTS as D, useResolvedSlot, type SiteContent, type SiteMedia } from "@/lib/siteContent";
+import { applySlot, delBlob, isStoredVideo, listSlots, SLOT_GROUPS, putBlob, refreshSiteContent, TEXT_DEFAULTS as D, useResolvedSlot, type SiteContent, type SiteMedia } from "@/lib/siteContent";
 
-type Tab = "hero" | "home" | "images" | "icon";
-const MAX_CHARS = 5_000_000;
-
-/** Characters this site already keeps in the browser (the limit is roughly 5 million). */
-const usedChars = () => {
-  try {
-    let n = 0;
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i) ?? "";
-      if (k.startsWith("rupaari.")) n += k.length + (localStorage.getItem(k)?.length ?? 0);
-    }
-    return n;
-  } catch {
-    return 0;
-  }
-};
+type Tab = "hero" | "home" | "images";
 
 /** Shows what the visitor will see: an override if there is one, otherwise the built-in file. */
 function Preview({ def, site, ratio = "16 / 9", children }: { def: Slot; site: SiteContent; ratio?: string; children?: ReactNode }) {
@@ -51,23 +37,6 @@ function Thumb({ def, site }: { def: Slot; site: SiteContent }) {
   if (shown.image && bad !== shown.image) return <img src={shown.image} alt="" loading="lazy" onError={() => setBad(shown.image ?? null)} />;
   return <span className="adm-slot-none"><AIcon name="image" /><small>No picture yet</small></span>;
 }
-
-/** Square 128px PNG (keeps transparency) for the browser tab. */
-const makeIcon = (file: File): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("decode")); };
-    img.onload = () => {
-      const size = Math.min(img.width, img.height);
-      const c = document.createElement("canvas");
-      c.width = c.height = 128;
-      c.getContext("2d")?.drawImage(img, (img.width - size) / 2, (img.height - size) / 2, size, size, 0, 0, 128, 128);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL("image/png"));
-    };
-    img.src = url;
-  });
 
 const grabPoster = (file: File): Promise<string | undefined> =>
   new Promise((resolve) => {
@@ -130,6 +99,16 @@ export default function SitePage() {
   const slots = useMemo(() => listSlots(), []);
 
   useEffect(() => {
+    if (!API_LIVE) return;
+    void api<SiteContent>("/admin/site").then((r) => {
+      if (r.ok) {
+        setSite({ media: r.data.media ?? {}, text: r.data.text ?? {} });
+        setDirty(false);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     if (!dirty) return;
     const h = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", h);
@@ -150,14 +129,29 @@ export default function SitePage() {
     if (!file.type.startsWith("image/")) return toast("Choose an image file (JPG, PNG or WebP).", "err");
     setBusy(id);
     try {
-      const image = await compressImage(file, 2000);
-      if (isHero(id)) setMedia(id, { image, mode: "image" }); // hero keeps the video; the Show switch decides
-      else {
-        delBlob(id); // a new picture replaces any uploaded video
-        setMedia(id, { image, video: undefined, videoName: undefined });
+      if (API_LIVE) {
+        const form = new FormData();
+        form.append("file", file);
+        form.append("media_type", "image");
+        form.append("slot_key", id);
+        const r = await api<{ url: string }>("/admin/site/media", { method: "POST", body: form });
+        if (!r.ok) {
+          toast(r.error.message, "err");
+        } else if (isHero(id)) {
+          setMedia(id, { image: r.data.url, mode: "image" });
+        } else {
+          setMedia(id, { image: r.data.url, video: undefined, videoName: undefined });
+        }
+      } else {
+        const image = await compressImage(file, 2000);
+        if (isHero(id)) setMedia(id, { image, mode: "image" });
+        else {
+          delBlob(id);
+          setMedia(id, { image, video: undefined, videoName: undefined });
+        }
       }
     } catch {
-      toast("That image could not be read.", "err");
+      toast("That image could not be uploaded.", "err");
     }
     setBusy(null);
   };
@@ -168,29 +162,46 @@ export default function SitePage() {
     if (file.size > 80 * 1024 * 1024) return toast("That video is over 80 MB. Compress it first (a 1080p hero is usually 5 to 15 MB).", "err");
     setBusy(id + "v");
     try {
-      await putBlob(id, file);
-      const poster = await grabPoster(file);
-      setMedia(id, { video: `idb:${id}:${Date.now()}`, videoName: `${file.name} (${(file.size / 1048576).toFixed(1)} MB)`, mode: "video", ...(poster ? { poster } : {}) });
-      if (file.size > 25 * 1024 * 1024) toast("Uploaded, but that is a heavy file for a hero. Under 15 MB loads faster.");
+      if (API_LIVE) {
+        const form = new FormData();
+        form.append("file", file);
+        form.append("media_type", "video");
+        form.append("slot_key", id);
+        const r = await api<{ url: string }>("/admin/site/media", { method: "POST", body: form });
+        if (!r.ok) {
+          toast(r.error.message, "err");
+        } else {
+          setMedia(id, { video: r.data.url, videoName: `${file.name} (${(file.size / 1048576).toFixed(1)} MB)`, mode: "video" });
+        }
+      } else {
+        await putBlob(id, file);
+        const poster = await grabPoster(file);
+        setMedia(id, { video: `idb:${id}:${Date.now()}`, videoName: `${file.name} (${(file.size / 1048576).toFixed(1)} MB)`, mode: "video", ...(poster ? { poster } : {}) });
+        if (file.size > 25 * 1024 * 1024) toast("Uploaded, but that is a heavy file for a hero. Under 15 MB loads faster.");
+      }
     } catch {
-      toast("This browser could not store the video. Try a smaller file.", "err");
+      toast("Could not upload the video. Try a smaller file.", "err");
     }
     setBusy(null);
   };
   const removeVideo = (id: string) => { delBlob(id); setMedia(id, { video: undefined, videoName: undefined, poster: undefined, mode: "image" }); };
 
-  const save = () => {
-    if (!set("site", site)) return toast("Browser storage is full. Remove a few large images, or paste image links instead.", "err");
+  const save = async () => {
+    if (API_LIVE) {
+      const r = await api<SiteContent>("/admin/site", { method: "PUT", body: { media: site.media, text: site.text } });
+      if (!r.ok) return toast(r.error.message, "err");
+      refreshSiteContent();
+    } else if (!set("site", site)) {
+      return toast("Browser storage is full. Remove a few large images, or paste image links instead.", "err");
+    }
     const changed = Object.keys(site.media).length + Object.keys(site.text).length;
     log("Site content", "Website", "Updated", `${changed} change${changed === 1 ? "" : "s"} live`);
     setDirty(false);
     window.dispatchEvent(new Event("rupaari:admin"));
-    toast("Saved. Reload the store to see it.");
+    toast(API_LIVE ? "Saved to server. Live for all visitors." : "Saved. Reload the store to see it.");
   };
   const resetAll = () => { setSite({ media: {}, text: {} }); setDirty(true); };
 
-  const used = usedChars();
-  const pct = Math.min(100, Math.round((used / MAX_CHARS) * 100));
   const heroSlot = images.hero;
   const heroId = heroSlot.video ?? heroSlot.image ?? "hero";
   const hm = site.media[heroId] ?? {};
@@ -205,7 +216,7 @@ export default function SitePage() {
         sub="Change the pictures, videos and wording on the store. Nothing changes until you save."
         actions={<><a className="adm-btn adm-btn--ghost" href="/" target="_blank" rel="noreferrer"><AIcon name="external" /> View store</a><Btn variant="ghost" onClick={resetAll} disabled={!Object.keys(site.media).length && !Object.keys(site.text).length}>Reset everything</Btn></>}
       />
-      <Tabs<Tab> tabs={[{ id: "hero", label: "Home hero" }, { id: "home", label: "Home sections" }, { id: "images", label: "Site pictures", count: slots.length }, { id: "icon", label: "Browser icon" }]} value={tab} onChange={setTab} />
+      <Tabs<Tab> tabs={[{ id: "hero", label: "Home hero" }, { id: "home", label: "Home sections" }, { id: "images", label: "Site pictures", count: slots.length }]} value={tab} onChange={setTab} />
 
       {tab === "hero" && (
         <div className="adm-cols">
@@ -291,38 +302,6 @@ export default function SitePage() {
         </div>
       )}
 
-      {tab === "icon" && (
-        <Card title="Browser tab icon (favicon)">
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 24, alignItems: "center" }}>
-            <div className="adm-fav">
-              <span className="adm-fav-tab">
-                {site.media["favicon"]?.image ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={site.media["favicon"].image} alt="" /> : <i />}
-                <b>RUPAARI | Pure silk…</b>
-              </span>
-              {site.media["favicon"]?.image && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img className="adm-fav-big" src={site.media["favicon"].image} alt="Icon preview" />
-              )}
-            </div>
-            <div style={{ display: "grid", gap: 10, maxWidth: 420 }}>
-              <div className="adm-slot-actions" style={{ marginTop: 0 }}>
-                <label className="adm-btn adm-btn--primary adm-btn--sm">
-                  <AIcon name="upload" /> Upload icon
-                  <input type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp,image/x-icon" className="adm-sr" onChange={async (e) => {
-                    const f = e.target.files?.[0]; e.target.value = "";
-                    if (!f) return;
-                    try { setMedia("favicon", { image: await makeIcon(f) }); } catch { toast("That image could not be read.", "err"); }
-                  }} />
-                </label>
-                {site.media["favicon"] && <Btn size="sm" variant="ghost" onClick={() => resetMedia("favicon")}>Remove</Btn>}
-              </div>
-              <p className="adm-hint">Use a square logo, at least 128 x 128 (PNG with a transparent background works best). It is cropped to a square and shrunk to 128 px. Save changes, then reload the store.</p>
-              <p className="adm-hint">This changes the icon in this browser. To change it for every visitor, put the file in <code>src/app/icon.png</code> (or <code>favicon.ico</code>) in the project.</p>
-            </div>
-          </div>
-        </Card>
-      )}
-
       {tab === "images" && (
         <>
           <div className="adm-jump" role="navigation" aria-label="Jump to a section">
@@ -367,10 +346,6 @@ export default function SitePage() {
       )}
 
       <div className="adm-savebar">
-        <div className="adm-meter" title="Pictures you upload are kept in this browser. Large uploads fill it up.">
-          <span><i style={{ width: `${pct}%` }} className={pct > 80 ? "is-hot" : ""} /></span>
-          <small>Browser storage {pct}% used{pct > 80 ? ". Use image links for the rest." : ""}</small>
-        </div>
         {dirty && <Badge tone="amber">Unsaved changes</Badge>}
         <span className="adm-grow" />
         <Btn onClick={save} disabled={!dirty}>Save changes</Btn>

@@ -33,7 +33,7 @@ const cols = [
     title: "Help",
     links: [
       { label: "Contact Us", href: "/contact" },
-      { label: "Book a Consultation", href: "/contact" },
+      { label: "Book a Consultation", href: "/consultation" },
       { label: "Track Order", href: "/account/track" },
       { label: "Returns & Refunds", href: "/account/returns" },
       { label: "Wishlist", href: "/wishlist" },

@@ -49,6 +49,7 @@ export interface Order {
   placedAt: string;
   /** index into STAGES; 4 = delivered */
   stage: number;
+  cancelled?: boolean;
   deliveredAt?: string;
   items: OrderItem[];
   address: Address;

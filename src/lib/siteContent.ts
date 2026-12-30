@@ -2,6 +2,7 @@
 // The admin saves overrides to localStorage ("rupaari.admin.site"); the storefront reads them here.
 // Nothing is overridden until an admin changes something, so the site looks exactly as built.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { API_LIVE, api } from "./api";
 import { heroSlides } from "./content";
 import { images, type Slot } from "./images";
 
@@ -27,13 +28,30 @@ export const emptySite = (): SiteContent => ({ media: {}, text: {} });
 
 let cacheVal: SiteContent = EMPTY;
 let dirty = true;
+let liveFetched = false;
 const mark = () => { dirty = true; };
 if (typeof window !== "undefined") {
   window.addEventListener("storage", mark);
   window.addEventListener(SITE_EVENT, mark);
 }
-/** Parses localStorage only when something changed (it can hold large pictures), never on every render. */
+export function refreshSiteContent() {
+  if (!API_LIVE || typeof window === "undefined") return;
+  void api<SiteContent>("/content/site").then((r) => {
+    if (!r.ok) return;
+    cacheVal = { media: r.data.media ?? {}, text: r.data.text ?? {} };
+    dirty = false;
+    window.dispatchEvent(new Event(SITE_EVENT));
+  });
+}
+/** Parses localStorage (or uses live backend cache when API_LIVE) without re-parsing on every render. */
 const snapshot = (): SiteContent => {
+  if (API_LIVE) {
+    if (!liveFetched && typeof window !== "undefined") {
+      liveFetched = true;
+      refreshSiteContent();
+    }
+    return cacheVal;
+  }
   if (dirty) {
     dirty = false;
     try {

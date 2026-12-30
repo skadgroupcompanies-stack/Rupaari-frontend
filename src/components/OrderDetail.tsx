@@ -42,9 +42,7 @@ function ReturnBlock({ it }: { it: OrderItem }) {
 }
 
 export default function OrderDetail({ id }: { id: string }) {
-  const { orders, ready, update } = useOrders();
-  const sp = useSearchParams();
-  const demo = DEMO && sp.get("demo") === "1";
+  const { orders, ready } = useOrders();
   const o = orders.find((x) => x.id === id);
 
   if (ready && !o) {
@@ -82,8 +80,8 @@ export default function OrderDetail({ id }: { id: string }) {
         </header>
 
         <dl className="od-strip">
-          <div><dt>Order status</dt><dd>{STAGES[o.stage]}</dd></div>
-          <div><dt>{o.stage === 4 ? "Delivered on" : "Expected delivery"}</dt><dd>{o.stage === 4 ? fmtDate(o.deliveredAt ?? o.placedAt) : eta}</dd></div>
+          <div><dt>Order status</dt><dd>{o.cancelled ? "Cancelled" : STAGES[o.stage]}</dd></div>
+          <div><dt>{o.cancelled ? "Cancelled" : o.stage === 4 ? "Delivered on" : "Expected delivery"}</dt><dd>{o.cancelled ? "Refund initiated if prepaid" : o.stage === 4 ? fmtDate(o.deliveredAt ?? o.placedAt) : eta}</dd></div>
           <div><dt>Payment</dt><dd>{PAY_LABEL[o.payment]} · {payNote}</dd></div>
           <div><dt>Order total</dt><dd>{money(o.total)}</dd></div>
         </dl>
@@ -150,37 +148,6 @@ export default function OrderDetail({ id }: { id: string }) {
           </PaymentSummary>
         </div>
 
-        {demo && (
-          <section className="od-demo" aria-label="Demo controls">
-            <h2>Demo controls (not part of the design)</h2>
-            <p>Set the order status, or step an item’s return through each state.</p>
-            <div>
-              {STAGES.map((s, i) => (
-                <button key={s} type="button" onClick={() => update(o.id, (x) => ({ ...x, stage: i, deliveredAt: i === 4 ? new Date().toISOString() : undefined }))}>{s}</button>
-              ))}
-            </div>
-            {o.items.map((it) => (
-              <div key={itemKey(it)}>
-                <b>{it.name}{it.size ? ` (${it.size})` : ""}</b>
-                <button type="button" onClick={() => update(o.id, (x) => ({ ...x, items: x.items.map((y) => (sameItem(y, it) ? { ...y, return: undefined } : y)) }))}>No return</button>
-                {RETURN_STEPS.map((rs, k) => (
-                  <button key={rs} type="button" onClick={() => {
-                    const base = new Date();
-                    const at = (d: number) => new Date(base.getTime() + d * 86_400_000).toISOString();
-                    update(o.id, (x) => ({
-                      ...x,
-                      items: x.items.map((y) =>
-                        sameItem(y, it)
-                          ? { ...y, return: { reason: "Item arrived damaged", details: "", photos: [], ...(y.return ?? {}), status: rs, requestedAt: y.return?.requestedAt ?? at(0), pickupDate: k >= 1 ? at(2) : undefined, pickedUpAt: k >= 2 ? at(2) : undefined, receivedAt: k >= 3 ? at(4) : undefined, refundedAt: k >= 4 ? at(6) : undefined } }
-                          : y,
-                      ),
-                    }));
-                  }}>{BADGE[rs]}</button>
-                ))}
-              </div>
-            ))}
-          </section>
-        )}
       </div>
     </div>
   );

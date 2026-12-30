@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { API_LIVE, api } from "@/lib/api";
 import { Icon } from "./Icon";
 import { useSession } from "./useSession";
 
@@ -14,16 +15,38 @@ export default function ConsultationForm() {
   const today = new Date().toISOString().slice(0, 10);
   const [f, setF] = useState({ name: "", contact: "", topic: TOPICS[0], mode: MODES[0], date: "", slot: SLOTS[0], note: "" });
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
   const name = f.name || user?.name || "";
   const contact = f.contact || user?.id || "";
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim().length < 2) return setErr("Enter your name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.trim()) && contact.replace(/\D/g, "").length < 8) return setErr("Enter a valid email or mobile number.");
     if (!f.date || f.date < today) return setErr("Choose a date from today onwards.");
+    if (API_LIVE) {
+      setBusy(true);
+      setErr("");
+      const r = await api("/consultations", {
+        method: "POST",
+        body: {
+          name: name.trim(),
+          contact: contact.trim(),
+          occasion: f.topic,
+          mode: f.mode,
+          date: f.date,
+          slot: f.slot,
+          notes: f.note.trim(),
+        },
+        retry: false,
+      });
+      setBusy(false);
+      if (!r.ok) return setErr(r.error.message || "Could not submit your request. Please try again.");
+      setDone(true);
+      return;
+    }
     try {
       const all = JSON.parse(localStorage.getItem(KEY) || "[]");
       all.unshift({ id: `CN-${Date.now().toString().slice(-6)}`, ...f, name, contact, at: new Date().toISOString() });
@@ -59,7 +82,7 @@ export default function ConsultationForm() {
       </div>
       <div><label className="field-label" htmlFor="cs-x">Tell us a little (optional)</label><textarea id="cs-x" className="input" rows={4} placeholder="Occasion, budget, colours you like" value={f.note} onChange={set("note")} /></div>
       {err && <p className="field-error" role="alert"><Icon name="warning" /><span>{err}</span></p>}
-      <button type="submit" className="btn">Request a consultation</button>
+      <button type="submit" className="btn" disabled={busy}>{busy ? "Sending…" : "Request a consultation"}</button>
     </form>
   );
 }

@@ -43,7 +43,7 @@ export default function Collections() {
 
   return (
     <>
-      <PageHeader title="Collections" sub="Drag to change the order they appear in on the store." actions={<><Btn variant="ghost" href="/admin/collections/banners" icon="image">Banners</Btn><Btn icon="plus" onClick={() => setOpen(true)}>New collection</Btn></>} />
+      <PageHeader title="Collections" sub="Drag to change the order they appear in on the store." actions={<Btn icon="plus" onClick={() => setOpen(true)}>New collection</Btn>} />
       {d.collections.length === 0 ? <Empty title="No collections" action={<Btn onClick={() => setOpen(true)}>New collection</Btn>} /> : (
         <Card pad={false}>
           <ul className="adm-list">

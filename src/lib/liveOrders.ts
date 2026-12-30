@@ -16,8 +16,9 @@ const STAGE: Record<string, number> = { pending_payment: 0, confirmed: 0, packed
 
 /** Backend order -> the order card the storefront pages already know how to show. */
 export function mapOrder(o: ApiOrder, userId: string): Order | null {
-  const stage = STAGE[o.status];
-  if (stage === undefined) return null; // draft, expired, failed or cancelled orders are not shown as orders
+  const cancelled = o.status === "cancelled";
+  const stage = cancelled ? 0 : STAGE[o.status];
+  if (stage === undefined) return null; // draft, expired, or failed orders are not shown as orders
   const a = o.shipping_address ?? {};
   const subtotal = o.subtotal / 100;
   const discount = o.discount / 100;
@@ -26,6 +27,7 @@ export function mapOrder(o: ApiOrder, userId: string): Order | null {
     serverId: o.id,
     placedAt: o.placed_at ?? o.created_at,
     stage,
+    ...(cancelled ? { cancelled: true } : {}),
     items: o.items.map((i) => ({ id: i.product_slug, name: i.title_snapshot, price: i.unit_price / 100, qty: i.qty, colour: i.color_name, tone: toTone(i.color_name), ...(i.size ? { size: i.size } : {}) })),
     address: { name: a.name ?? "", line1: a.line1 ?? "", area: a.line2 ?? "", pin: a.pincode ?? "", city: a.city ?? "", state: a.state ?? "", country: "India", phone: a.phone },
     contact: userId,
@@ -46,12 +48,12 @@ export async function fetchMyOrders(userId: string): Promise<ApiResult<Order[]>>
   return { ok: true, data: r.data.map((o) => mapOrder(o, userId)).filter((o): o is Order => o !== null) };
 }
 
-/** Texts a 6-digit code to confirm a cash-on-delivery order: to the account's mobile number, else the delivery phone. */
-export async function sendCodCode(deliveryPhone: string): Promise<{ ok: boolean; message?: string }> {
-  const me = await api<{ phone: string | null }>("/me/");
-  const phone = (me.ok && me.data.phone) || deliveryPhone;
-  if (!phone) return { ok: false, message: "Add a phone number in the delivery address first." };
-  const r = await api("/auth/otp/request", { method: "POST", body: { phone }, retry: false });
+/** Emails a 6-digit code to confirm a cash-on-delivery order. */
+export async function sendCodCode(_deliveryPhone?: string): Promise<{ ok: boolean; message?: string }> {
+  const me = await api<{ email: string | null }>("/me/");
+  const email = me.ok && me.data.email ? me.data.email.trim() : "";
+  if (!email) return { ok: false, message: "An email address on your account is required to confirm COD orders." };
+  const r = await api("/auth/otp/request", { method: "POST", body: { email }, retry: false });
   return r.ok ? { ok: true } : { ok: false, message: r.error.message };
 }
 

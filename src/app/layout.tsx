@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import { Cinzel, Cormorant_Garamond, Montserrat } from "next/font/google";
 import "./globals.css";
 import { StoreProvider } from "@/components/StoreProvider";
-import FaviconSync from "@/components/FaviconSync";
 import StoreChrome from "@/components/StoreChrome";
 import JsonLd from "@/components/JsonLd";
 import { SITE_URL } from "@/lib/seo";
@@ -54,7 +53,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <JsonLd data={{ "@context": "https://schema.org", "@type": "Organization", name: "RUPAARI", url: SITE_URL, slogan: "Rediscover Yourself" }} />
         <JsonLd data={{ "@context": "https://schema.org", "@type": "WebSite", name: "RUPAARI", url: SITE_URL, potentialAction: { "@type": "SearchAction", target: `${SITE_URL}/collections/sarees?q={search_term_string}`, "query-input": "required name=search_term_string" } }} />
-        <FaviconSync />
         <StoreProvider>
           <StoreChrome>{children}</StoreChrome>
         </StoreProvider>
