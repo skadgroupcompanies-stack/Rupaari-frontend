@@ -1,11 +1,20 @@
+import { getShopInfo } from "./shopInfo";
+
 // Checkout rules in one place. Until a payments + SMS provider is connected, checkout runs in DEMO mode:
 // any 6-digit code verifies, every payment method succeeds, orders are saved on this device only.
 // To go live: set NEXT_PUBLIC_CHECKOUT_LIVE=true and replace the three functions below with real API calls.
 
 export const DEMO = process.env.NEXT_PUBLIC_CHECKOUT_LIVE !== "true";
-/** Placeholder shipping rates in rupees until real courier rates are connected. */
-/** Shipping per country. Reads the zones set in the admin (Settings, Shipping zones) when present; otherwise the placeholder rates. */
-export const shippingFor = (country: string) => {
+/** Shipping per country. Reads live SiteSettings (when API_LIVE) or admin settings from localStorage. */
+export const shippingFor = (country: string, subtotal?: number, freeShipCoupon = false) => {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    if (country.trim().toLowerCase() !== "india") return 2500;
+    const info = getShopInfo();
+    if (freeShipCoupon || (subtotal !== undefined && info.freeShipFrom > 0 && subtotal >= info.freeShipFrom)) {
+      return 0;
+    }
+    return info.indiaRate;
+  }
   try {
     if (typeof window !== "undefined") {
       const raw = window.localStorage.getItem("rupaari.admin.settings");
@@ -17,7 +26,7 @@ export const shippingFor = (country: string) => {
   } catch {
     /* fall back to the placeholder rates */
   }
-  return country === "India" ? (process.env.NEXT_PUBLIC_API_URL ? 250 : 150) : 2500;
+  return country === "India" ? 150 : 2500;
 };
 /** Cash on delivery and UPI only work for addresses in India. */
 export const indiaOnly = (country: string) => country === "India";

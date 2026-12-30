@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { API_LIVE } from "@/lib/api";
 import { checkPin } from "@/lib/checkout";
 import { COUNTRIES } from "@/lib/countries";
-import { addressEvent, loadAddresses, removeAddress, setDefaultAddress, upsertAddress, type SavedAddress } from "@/lib/addresses";
+import { addressEvent, fetchAddresses, loadAddresses, removeAddress, setDefaultAddress, upsertAddress, type SavedAddress } from "@/lib/addresses";
 import Crumbs from "./Crumbs";
 import { Icon } from "./Icon";
 import { useSession } from "./useSession";
@@ -18,25 +19,31 @@ export default function AddressBook() {
   const [list, setList] = useState<SavedAddress[]>([]);
   const [form, setForm] = useState<(typeof blank & { id?: string; label: string; makeDefault: boolean }) | null>(null);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(() => { if (user) setList(loadAddresses(user.id)); }, [user]);
   useEffect(() => { if (ready && !user) router.replace("/login?next=/account/addresses"); }, [ready, user, router]);
   useEffect(() => {
     refresh();
+    if (API_LIVE && user) void fetchAddresses(user.id);
     window.addEventListener(addressEvent, refresh);
     return () => window.removeEventListener(addressEvent, refresh);
-  }, [refresh]);
+  }, [refresh, user]);
   if (!user) return <div className="rp-page" />;
 
   const set = (k: keyof typeof blank) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => (f ? { ...f, [k]: k === "pin" && f.country === "India" ? e.target.value.replace(/\D/g, "").slice(0, 6) : e.target.value } : f));
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form) return;
     if (!form.name.trim() || !form.line1.trim() || !form.city.trim() || !form.state.trim()) return setErr("Fill in name, address, city and state.");
+    if (API_LIVE && form.phone.replace(/\D/g, "").length < 8) return setErr("Enter a valid phone number for the courier.");
     if (checkPin(form.country, form.pin) !== "ok") return setErr("Check the PIN or postal code.");
-    upsertAddress(user.id, form);
+    setBusy(true);
+    const res = await upsertAddress(user.id, form);
+    setBusy(false);
+    if (!res.ok) return setErr(res.message ?? "Could not save address.");
     setForm(null);
     setErr("");
   };
@@ -57,8 +64,8 @@ export default function AddressBook() {
                   <address>{a.name}<br />{[a.line1, a.area].filter(Boolean).join(", ")}<br />{a.city}, {a.state} {a.pin}<br />{a.country}{a.phone ? <><br />{a.phone}</> : null}</address>
                   <div className="ab-acts">
                     <button type="button" className="rp-link" onClick={() => setForm({ ...blank, ...a, phone: a.phone ?? "", id: a.id, label: a.label, makeDefault: a.isDefault })}>Edit</button>
-                    {!a.isDefault && <button type="button" className="rp-link" onClick={() => setDefaultAddress(user.id, a.id)}>Make default</button>}
-                    <button type="button" className="rp-link" onClick={() => removeAddress(user.id, a.id)}>Delete</button>
+                    {!a.isDefault && <button type="button" className="rp-link" onClick={() => void setDefaultAddress(user.id, a.id)}>Make default</button>}
+                    <button type="button" className="rp-link" onClick={() => void removeAddress(user.id, a.id)}>Delete</button>
                   </div>
                 </article>
               ))}
@@ -93,7 +100,7 @@ export default function AddressBook() {
             </div>
             <label className="wl-consent"><input type="checkbox" checked={form.makeDefault} onChange={(e) => setForm({ ...form, makeDefault: e.target.checked })} /> Make this my default address</label>
             {err && <p className="tk-err" role="alert">{err}</p>}
-            <div className="ab-acts"><button type="submit" className="btn">Save address</button><button type="button" className="btn btn-secondary" onClick={() => { setForm(null); setErr(""); }}>Cancel</button></div>
+            <div className="ab-acts"><button type="submit" className="btn" disabled={busy}>{busy ? "Saving…" : "Save address"}</button><button type="button" className="btn btn-secondary" onClick={() => { setForm(null); setErr(""); }}>Cancel</button></div>
           </form>
         )}
       </div>

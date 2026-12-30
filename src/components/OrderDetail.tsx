@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { API_LIVE } from "@/lib/api";
+import { cancelLiveOrder, fetchMyOrders } from "@/lib/liveOrders";
 import { printHtml } from "@/lib/admin/export";
 import { invoiceHtml } from "@/lib/admin/print";
-import { DEMO, indiaOnly } from "@/lib/checkout";
-import { PAY_LABEL, RETURN_STEPS, STAGES, fmtDate, itemKey, sameItem, fmtShort, fmtTime, refundAmount, returnState, type Order, type OrderItem, type ReturnStatus } from "@/lib/orders";
+import { indiaOnly } from "@/lib/checkout";
+import { PAY_LABEL, STAGES, fmtDate, itemKey, fmtShort, fmtTime, loadOrders, refundAmount, returnState, saveOrders, type OrderItem, type ReturnStatus } from "@/lib/orders";
 import { money } from "@/lib/products";
 import Crumbs from "./Crumbs";
 import { Icon } from "./Icon";
 import { AddressBlock, HelpLink, PaymentSummary, Thumb, placed } from "./OrderParts";
 import { useOrders } from "./useOrders";
+import { useSession } from "./useSession";
 
 const BADGE: Record<ReturnStatus, string> = {
   requested: "Return requested",
@@ -42,7 +45,10 @@ function ReturnBlock({ it }: { it: OrderItem }) {
 }
 
 export default function OrderDetail({ id }: { id: string }) {
+  const { user } = useSession();
   const { orders, ready } = useOrders();
+  const [busy, setBusy] = useState(false);
+  const [cancelErr, setCancelErr] = useState("");
   const o = orders.find((x) => x.id === id);
 
   if (ready && !o) {
@@ -54,6 +60,22 @@ export default function OrderDetail({ id }: { id: string }) {
     );
   }
   if (!o) return <div className="rp-page" />;
+
+  const doCancel = async () => {
+    if (!o.serverId) return;
+    setBusy(true);
+    setCancelErr("");
+    const r = await cancelLiveOrder(o.serverId, "Cancelled by customer");
+    if (!r.ok) {
+      setBusy(false);
+      return setCancelErr(r.message ?? "Could not cancel order.");
+    }
+    if (user) {
+      const fresh = await fetchMyOrders(user.id);
+      if (fresh.ok) saveOrders([...fresh.data, ...loadOrders().filter((x) => x.userId !== user.id)]);
+    }
+    setBusy(false);
+  };
 
   const refunded = o.items.some((i) => i.return?.status === "refunded");
   const pickup = o.items.some((i) => i.return && ["approved", "picked-up", "received"].includes(i.return.status));
@@ -76,7 +98,11 @@ export default function OrderDetail({ id }: { id: string }) {
           <div className="od-actions">
             <button type="button" className="btn btn-secondary" onClick={() => printHtml(`Invoice ${o.id}`, invoiceHtml(o))}>Download invoice</button>
             <Link href={`/account/track?order=${o.id}`} className="btn btn-secondary">Track order</Link>
+            {API_LIVE && o.serverId && o.stage === 0 && !o.cancelled && (
+              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void doCancel()}>{busy ? "Cancelling…" : "Cancel order"}</button>
+            )}
           </div>
+          {cancelErr && <p className="rp-err" role="alert">{cancelErr}</p>}
         </header>
 
         <dl className="od-strip">
@@ -87,17 +113,23 @@ export default function OrderDetail({ id }: { id: string }) {
         </dl>
 
         <section className="od-status" aria-labelledby="od-st">
-          <h2 className="rp-h3" id="od-st">Order status</h2>
-          <ol className="od-steps">
-            {STAGES.map((s, i) => (
-              <li key={s} data-done={i <= o.stage} data-current={i === o.stage} aria-current={i === o.stage ? "step" : undefined}>
-                <span className="od-dot">{i <= o.stage && <Icon name="check" />}</span>
-                <span className="od-step-l">{s}</span>
-                {o.stage < 4 && i === o.stage && <small>Current · {fmtShort(o.placedAt)}</small>}
-              </li>
-            ))}
-          </ol>
-          {o.stage === 0 && <p className="od-note">Courier tracking details will appear after dispatch.</p>}
+          <h2 className="rp-h3" id="od-st">Order status{o.cancelled ? ": Cancelled" : ""}</h2>
+          {o.cancelled ? (
+            <p className="od-note">This order was cancelled. If you paid online, your refund has been initiated and will reflect in 5–7 business days.</p>
+          ) : (
+            <>
+              <ol className="od-steps">
+                {STAGES.map((s, i) => (
+                  <li key={s} data-done={i <= o.stage} data-current={i === o.stage} aria-current={i === o.stage ? "step" : undefined}>
+                    <span className="od-dot">{i <= o.stage && <Icon name="check" />}</span>
+                    <span className="od-step-l">{s}</span>
+                    {o.stage < 4 && i === o.stage && <small>Current · {fmtShort(o.placedAt)}</small>}
+                  </li>
+                ))}
+              </ol>
+              {o.stage === 0 && <p className="od-note">Courier tracking details will appear after dispatch.</p>}
+            </>
+          )}
         </section>
 
         <div className="od-grid">

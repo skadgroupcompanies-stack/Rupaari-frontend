@@ -1,7 +1,8 @@
 "use client";
 
 import { catalogReady } from "@/lib/catalog";
-import { API_LIVE } from "@/lib/api";
+import { API_LIVE, api } from "@/lib/api";
+import { getSession, SESSION_EVENT } from "@/lib/auth";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { track } from "@/lib/analytics";
 import { getProduct, hasSizes } from "@/lib/products";
@@ -74,6 +75,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Sync wishlist with the database when signed in.
+  useEffect(() => {
+    if (!API_LIVE || !loaded) return;
+    const syncWish = async () => {
+      if (!getSession()) return;
+      const r = await api<{ product_slug: string }[]>("/me/wishlist");
+      if (!r.ok) return;
+      const serverSlugs = r.data.map((x) => x.product_slug).filter(Boolean);
+      const localSlugs = read<string[]>(WISH_KEY, []);
+      for (const s of localSlugs) {
+        if (!serverSlugs.includes(s)) {
+          await api("/me/wishlist", { method: "POST", body: { product_slug: s } });
+          serverSlugs.push(s);
+        }
+      }
+      setWish(Array.from(new Set(serverSlugs)));
+    };
+    void syncWish();
+    const onSess = () => void syncWish();
+    window.addEventListener(SESSION_EVENT, onSess);
+    return () => window.removeEventListener(SESSION_EVENT, onSess);
+  }, [loaded]);
+
   useEffect(() => {
     if (!loaded) return;
     try {
@@ -104,7 +128,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => setLines([]), []);
   const remove = useCallback((id: string, size?: string, colour?: string) => setLines((cur) => cur.filter((l) => lineKey(l) !== lineKey({ id, size, colour }))), []);
-  const toggleWish = useCallback((id: string) => setWish((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id])), []);
+  const toggleWish = useCallback((id: string) => {
+    setWish((cur) => {
+      const exists = cur.includes(id);
+      if (API_LIVE && getSession()) {
+        void (exists
+          ? api(`/me/wishlist/${encodeURIComponent(id)}`, { method: "DELETE" })
+          : api("/me/wishlist", { method: "POST", body: { product_slug: id } }));
+      }
+      return exists ? cur.filter((x) => x !== id) : [...cur, id];
+    });
+  }, []);
 
   const value = useMemo<Store>(() => {
     const count = lines.reduce((n, l) => n + l.qty, 0);

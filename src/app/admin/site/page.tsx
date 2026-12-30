@@ -190,6 +190,7 @@ export default function SitePage() {
     if (API_LIVE) {
       const r = await api<SiteContent>("/admin/site", { method: "PUT", body: { media: site.media, text: site.text } });
       if (!r.ok) return toast(r.error.message, "err");
+      setSite({ media: r.data.media ?? {}, text: r.data.text ?? {} });
       refreshSiteContent();
     } else if (!set("site", site)) {
       return toast("Browser storage is full. Remove a few large images, or paste image links instead.", "err");
@@ -262,7 +263,9 @@ export default function SitePage() {
                 </Field>
               </div>
               <p className="adm-hint" style={{ marginTop: 12 }}>
-                An uploaded video is kept in this browser (up to 80 MB; 5 to 15 MB loads fastest). To show it to every visitor, put the file in <code>public/videos</code> and paste its path in the link box above. Hero size: video 1920x1080, picture 2560x1440.
+                {API_LIVE
+                  ? "Uploaded pictures and videos are stored on the server for every visitor. Recommended hero size: video 1920x1080 (5–15 MB MP4/WebM), picture 2560x1440."
+                  : "An uploaded video is kept in this browser (up to 80 MB; 5 to 15 MB loads fastest). To show it to every visitor, put the file in public/videos and paste its path in the link box above. Hero size: video 1920x1080, picture 2560x1440."}
               </p>
             </Card>
           </div>

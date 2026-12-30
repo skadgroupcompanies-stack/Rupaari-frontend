@@ -28,7 +28,7 @@ export default function Customers() {
   ];
   return (
     <>
-      <PageHeader title="Customers" sub="Everyone who has placed an order, with their notes and consent." />
+      <PageHeader title="Customers" sub="Registered shoppers and everyone who has placed an order, with their notes and consent." />
       <Toolbar placeholder="Search name, email or country">
         <FilterSelect param="country" label="All countries" options={countries.map((c) => ({ value: c, label: c }))} />
         <FilterSelect param="consent" label="Any consent" options={[{ value: "yes", label: "Email consent" }, { value: "no", label: "No email consent" }]} />

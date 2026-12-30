@@ -5,7 +5,10 @@ import Link from "next/link";
 import DataTable, { FilterSelect, Toolbar, type Col } from "@/components/admin/DataTable";
 import { Badge, Btn, Field, Modal, PageHeader, StatusBadge, productThumb, uid, useQ } from "@/components/admin/ui";
 import { useAdmin } from "@/components/admin/AdminShell";
+import { API_LIVE } from "@/lib/api";
+import { moveAdminStock } from "@/lib/admin/apiLiveOps";
 import { availableOf, stockState } from "@/lib/admin/stock";
+import { refreshAdminLive } from "@/lib/admin/useAdminData";
 import type { AdminProduct, StockRow } from "@/lib/admin/types";
 
 interface Row { r: StockRow; p: AdminProduct }
@@ -30,7 +33,7 @@ export default function Inventory() {
     setQty(mode === "adjust" ? String(row.p.sizes.length ? row.r.sizes?.[row.p.sizes[0]] ?? 0 : row.r.onHand) : "");
     setNote("");
   };
-  const submit = () => {
+  const submit = async () => {
     if (!act) return;
     const { row, mode } = act;
     const n = Math.floor(Number(qty));
@@ -38,6 +41,20 @@ export default function Inventory() {
     if (mode === "adjust" && !note.trim()) return toast("A reason is required for an adjustment.", "err");
     if (mode === "receive" && n < 1) return toast("Enter how many pieces arrived.", "err");
     const sized = row.p.sizes.length > 0;
+    if (API_LIVE) {
+      const r = await moveAdminStock({
+        product_id: row.p.id,
+        ...(sized ? { size } : {}),
+        mode,
+        qty: n,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      });
+      if (!r.ok) return toast(r.error.message, "err");
+      await refreshAdminLive();
+      toast(mode === "receive" ? `${n} received` : "Stock adjusted");
+      setAct(null);
+      return;
+    }
     const before = sized ? row.r.sizes?.[size] ?? 0 : row.r.onHand;
     const after = mode === "receive" ? before + n : n;
     const delta = after - before;
@@ -102,7 +119,7 @@ export default function Inventory() {
         <FilterSelect param="model" label="All stock models" options={[{ value: "one_of_one", label: "One of one" }, { value: "multi", label: "Multiple" }, { value: "made_to_order", label: "Made to order" }]} />
       </Toolbar>
       <DataTable rows={rows} cols={cols} rowKey={({ r }) => r.id} exportName="inventory" defaultSort={{ key: "name", dir: "asc" }} emptyTitle="No stock records match" />
-      <Modal open={!!act} onClose={() => setAct(null)} title={act ? `${act.mode === "receive" ? "Receive stock" : "Adjust stock"}: ${act.row.p.name}` : ""} footer={<><Btn variant="ghost" onClick={() => setAct(null)}>Cancel</Btn><Btn onClick={submit}>{act?.mode === "receive" ? "Receive" : "Save adjustment"}</Btn></>}>
+      <Modal open={!!act} onClose={() => setAct(null)} title={act ? `${act.mode === "receive" ? "Receive stock" : "Adjust stock"}: ${act.row.p.name}` : ""} footer={<><Btn variant="ghost" onClick={() => setAct(null)}>Cancel</Btn><Btn onClick={() => void submit()}>{act?.mode === "receive" ? "Receive" : "Save adjustment"}</Btn></>}>
         {act && (
           <div className="adm-form" style={{ gridTemplateColumns: "1fr" }}>
             {act.row.p.sizes.length > 0 && (

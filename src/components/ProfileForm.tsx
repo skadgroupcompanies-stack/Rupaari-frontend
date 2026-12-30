@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { loadAddresses, upsertAddress } from "@/lib/addresses";
+import { API_LIVE, api } from "@/lib/api";
+import { fetchAddresses, loadAddresses, upsertAddress } from "@/lib/addresses";
 import { changePassword, getProfile, hasPassword, updateProfile } from "@/lib/auth";
 import { checkPin } from "@/lib/checkout";
 import { COUNTRIES } from "@/lib/countries";
@@ -48,26 +49,39 @@ export default function ProfileForm() {
     setGender(p.gender ?? "");
     const book = loadAddresses(user.id);
     setAddr(book.find((a) => a.isDefault) ?? getSavedAddress() ?? { ...blank, name: user.name });
+    if (API_LIVE) {
+      void api<{ full_name?: string; phone?: string | null; email?: string | null }>("/me/").then((r) => {
+        if (!r.ok) return;
+        if (r.data.full_name) setName(r.data.full_name);
+        if (user.id.includes("@") && r.data.phone) setAlt(r.data.phone);
+        else if (!user.id.includes("@") && r.data.email) setAlt(r.data.email);
+      });
+      void fetchAddresses(user.id).then((list) => {
+        const def = list.find((a) => a.isDefault) ?? list[0];
+        if (def) setAddr(def);
+      });
+    }
   }, [user]);
 
   if (!user) return <div className="rp-page" />;
   const byEmail = user.id.includes("@");
   const setA = (k: keyof Address) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setAddr((a) => ({ ...a, [k]: e.target.value }));
 
-  const saveDetails = (e: React.FormEvent) => {
+  const saveDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     const a = alt.trim();
     if (a && (byEmail ? !isLocalPhone(a.replace(/[^\d]/g, "")) : !isEmail(a))) return setM1({ ok: false, text: byEmail ? "Enter a valid mobile number." : "Enter a valid email address." });
-    const r = updateProfile(user.id, name, { altContact: a, dob, gender });
+    const r = await updateProfile(user.id, name, { altContact: a, dob, gender });
     setM1(r.ok ? { ok: true, text: "Your details are saved." } : { ok: false, text: r.message ?? "Could not save." });
   };
-  const saveAddr = (e: React.FormEvent) => {
+  const saveAddr = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!addr.name.trim() || !addr.line1.trim() || !addr.city.trim() || !addr.state.trim()) return setM2({ ok: false, text: "Fill in name, address, city and state." });
+    if (API_LIVE && (addr.phone ?? "").replace(/\D/g, "").length < 8) return setM2({ ok: false, text: "Enter a valid phone number for the courier." });
     if (checkPin(addr.country, addr.pin) !== "ok") return setM2({ ok: false, text: "Check the PIN or postal code." });
     saveAddress(addr);
-    upsertAddress(user.id, { ...addr, makeDefault: true });
-    setM2({ ok: true, text: "Your default delivery address is saved. It will be filled in at checkout." });
+    const res = await upsertAddress(user.id, { ...addr, makeDefault: true });
+    setM2(res.ok ? { ok: true, text: "Your default delivery address is saved. It will be filled in at checkout." } : { ok: false, text: res.message ?? "Could not save address." });
   };
   const savePass = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -47,7 +47,7 @@ export default function Returns() {
         <FilterSelect param="status" label="All statuses" options={["requested", "approved", "picked-up", "received", "refunded", "rejected"].map((s) => ({ value: s, label: s.replace("-", " ") }))} />
         <FilterSelect param="reason" label="All reasons" options={reasons.map((s) => ({ value: s, label: s }))} />
       </Toolbar>
-      <DataTable rows={rows} cols={cols} rowKey={(r) => r.key} href={(r) => `/admin/returns/${r.key}`} exportName="returns" defaultSort={{ key: "at", dir: "desc" }} emptyTitle="No returns" emptyText="Nothing matches. Seeded demo returns appear for orders delivered in the last weeks." />
+      <DataTable rows={rows} cols={cols} rowKey={(r) => r.key} href={(r) => `/admin/returns/${r.key}`} exportName="returns" defaultSort={{ key: "at", dir: "desc" }} emptyTitle="No returns" emptyText="Customer returns appear here once submitted." />
     </>
   );
 }

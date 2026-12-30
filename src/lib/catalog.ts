@@ -345,27 +345,37 @@ const subscribe = (cb: () => void) => {
 /** Every product to show on the store. Server render and first paint use the built-in list, so there is no mismatch. */
 export const useCatalog = (): Product[] => useSyncExternalStore(subscribe, snapshot, () => products);
 
-/** Shipping and returns facts from the backend settings (with defaults until loaded). */
-export interface ShopInfo { indiaRate: number; indiaEta: string; freeShipFrom: number; returnWindow: number }
+import { DEFAULT_SHOP_INFO, SHOP_EVENT, getShopInfo, refreshShopInfo, type ShopInfo } from "./shopInfo";
+
+export { getShopInfo, refreshShopInfo, type ShopInfo };
+let shopFetched = false;
+
 export function useShopInfo(): ShopInfo {
-  const [info, setInfo] = useState<ShopInfo>({ indiaRate: 250, indiaEta: "3 to 6 days", freeShipFrom: 5000, returnWindow: 7 });
+  const [info, setInfo] = useState<ShopInfo>(getShopInfo());
   useEffect(() => {
     if (API_LIVE) {
-      void api<{ default_shipping_fee_paise: number; free_shipping_threshold_paise: number; return_window_days: number }>("/settings").then((r) => {
-        if (!r.ok) return;
-        setInfo({
-          indiaRate: Math.round(r.data.default_shipping_fee_paise / 100),
-          indiaEta: "3 to 6 days",
-          freeShipFrom: Math.round(r.data.free_shipping_threshold_paise / 100),
-          returnWindow: r.data.return_window_days,
-        });
-      });
-      return;
+      if (!shopFetched) {
+        shopFetched = true;
+        void refreshShopInfo();
+      }
+      const onEv = () => setInfo(getShopInfo());
+      window.addEventListener(SHOP_EVENT, onEv);
+      return () => window.removeEventListener(SHOP_EVENT, onEv);
     }
-    const raw = read<{ zones?: { countries: string; rate: number; eta: string }[]; freeShipFrom?: number; returnWindow?: number }>("settings");
+    const raw = read<{ zones?: { countries: string; rate: number; eta: string }[]; freeShipFrom?: number; returnWindow?: number; giftWrapPrice?: number; codEnabled?: boolean; codMax?: number }>("settings");
     if (!raw) return;
     const z = raw.zones?.find((x) => x.countries.toLowerCase().split(",").map((c) => c.trim()).includes("india"));
-    setInfo({ indiaRate: z ? Number(z.rate) : 150, indiaEta: z?.eta || "3 to 6 days", freeShipFrom: Number(raw.freeShipFrom) || 0, returnWindow: Number(raw.returnWindow) || 7 });
+    setInfo({
+      ...DEFAULT_SHOP_INFO,
+      indiaRate: z ? Number(z.rate) : 150,
+      indiaEta: z?.eta || "3 to 6 days",
+      freeShipFrom: Number(raw.freeShipFrom) || 0,
+      returnWindow: Number(raw.returnWindow) || 7,
+      giftWrapFee: Number(raw.giftWrapPrice) || 200,
+      codEnabled: raw.codEnabled ?? true,
+      codMax: Number(raw.codMax) || 50000,
+      codFee: 0,
+    });
   }, []);
   return info;
 }

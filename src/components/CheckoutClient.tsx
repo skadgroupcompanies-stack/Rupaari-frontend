@@ -9,8 +9,9 @@ import { DEMO, checkPin, indiaOnly, sendCode, shippingFor, startPayment, verifyC
 import { COUNTRIES, guessCountry } from "@/lib/countries";
 import { emptyIdent, identValue, idNoun, maskId, type Ident } from "@/lib/identity";
 import { productSlot } from "@/lib/images";
-import { loadAddresses, upsertAddress, type SavedAddress } from "@/lib/addresses";
+import { addressEvent, fetchAddresses, loadAddresses, upsertAddress, type SavedAddress } from "@/lib/addresses";
 import { API_LIVE } from "@/lib/api";
+import { useShopInfo } from "@/lib/catalog";
 import { placeLiveOrder, sendCodCode } from "@/lib/liveOrders";
 import { colourway, getGift, getSavedAddress, loadOrders, nextOrderId, saveAddress, type Address, type Order, type PayMethod } from "@/lib/orders";
 import { getProduct, money } from "@/lib/products";
@@ -67,10 +68,16 @@ export default function CheckoutClient() {
   // Saved addresses of the signed-in customer; the default is filled in.
   useEffect(() => {
     if (!user) return;
-    const list = loadAddresses(user.id);
-    setBook(list);
-    const def = list.find((a) => a.isDefault) ?? list[0];
-    if (def) setAddr(def);
+    const syncBook = () => {
+      const list = loadAddresses(user.id);
+      setBook(list);
+      const def = list.find((a) => a.isDefault) ?? list[0];
+      if (def) setAddr(def);
+    };
+    syncBook();
+    if (API_LIVE) void fetchAddresses(user.id);
+    window.addEventListener(addressEvent, syncBook);
+    return () => window.removeEventListener(addressEvent, syncBook);
   }, [user]);
 
   // A signed-in customer skips verification.
@@ -82,12 +89,19 @@ export default function CheckoutClient() {
     }
   }, [user, stage, contact]);
 
+  const shop = useShopInfo();
+  const giftState = getGift();
+  const itemUnits = lines.reduce((n, l) => n + l.qty, 0);
+  const giftWrapFee = API_LIVE && giftState.on ? itemUnits * shop.giftWrapFee : 0;
   const india = indiaOnly(addr.country);
   const pin = checkPin(addr.country, addr.pin);
   const { code: couponCode, discount, freeShip } = useCoupon(subtotal);
-  const shipping = pin === "ok" ? (freeShip && indiaOnly(addr.country) ? 0 : shippingFor(addr.country)) : null;
-  const total = subtotal - discount + (shipping ?? 0);
-  const addrValid = addr.name.trim() && addr.line1.trim() && addr.city.trim() && addr.state.trim() && addr.country && pin === "ok";
+  const shipping = pin === "ok" ? (freeShip && india ? 0 : shippingFor(addr.country, subtotal, freeShip)) : null;
+  const codAllowed = india && (!API_LIVE || (shop.codEnabled && subtotal <= shop.codMax));
+  const codFee = API_LIVE && pay === "cod" && codAllowed ? shop.codFee : 0;
+  const total = Math.max(0, subtotal - discount) + giftWrapFee + (shipping ?? 0) + codFee;
+  const phoneOk = !API_LIVE || (addr.phone ?? "").replace(/\D/g, "").length >= 8;
+  const addrValid = addr.name.trim() && addr.line1.trim() && addr.city.trim() && addr.state.trim() && addr.country && pin === "ok" && phoneOk;
   const id = identValue(ident);
 
   const items = useMemo(
@@ -95,10 +109,10 @@ export default function CheckoutClient() {
     [lines],
   );
 
-  // COD and UPI are India-only: drop a choice that no longer applies when the country changes.
+  // COD and UPI are India-only (and COD obeys threshold): drop a choice that no longer applies.
   useEffect(() => {
-    if (!india && (pay === "cod" || pay === "upi")) setPay(null);
-  }, [india, pay]);
+    if ((!india && (pay === "cod" || pay === "upi")) || (pay === "cod" && !codAllowed)) setPay(null);
+  }, [india, codAllowed, pay]);
 
   /* ---- contact ---- */
   const send = async () => {
@@ -142,6 +156,7 @@ export default function CheckoutClient() {
       addr,
       pay,
       code: codCode,
+      couponCode: couponCode || undefined,
       gift: getGift(),
     });
     if (!r.ok) {
@@ -150,8 +165,9 @@ export default function CheckoutClient() {
     }
     if (saveAddr) {
       saveAddress(addr);
-      upsertAddress(user.id, { ...addr, makeDefault: book.length === 0 });
+      void upsertAddress(user.id, { ...addr, makeDefault: book.length === 0 });
     }
+    if (couponCode) consumeCoupon(couponCode);
     add(r.order);
     track("purchase", { transaction_id: r.order.id, currency: "INR", value: r.order.total, items: r.order.items.map((i) => ({ item_id: i.id, item_name: i.name, price: i.price, quantity: i.qty })) });
     clear();
@@ -242,8 +258,8 @@ export default function CheckoutClient() {
   const options = ([
     ["card", "Credit or debit card", "Enter your card details in the next step."],
     ["upi", "UPI", "Pay with any UPI app."],
-    ["cod", "Cash on delivery", `Pay ${money(total)} when your order is delivered.`],
-  ] as [PayMethod, string, string][]).filter(([k]) => k === "card" || india);
+    ["cod", "Cash on delivery", `Pay ${money(total)} when your order is delivered.${shop.codFee > 0 && API_LIVE ? ` Includes ${money(shop.codFee)} COD fee.` : ""}`],
+  ] as [PayMethod, string, string][]).filter(([k]) => k === "card" || (k === "upi" ? india : codAllowed));
 
   return (
     <div className="rp-page">
@@ -354,8 +370,8 @@ export default function CheckoutClient() {
                     <div className="rp-field"><label htmlFor="a-state">{india ? "State" : "State / Province / Region"}</label><input id="a-state" autoComplete="address-level1" value={addr.state} onChange={set("state")} /></div>
                   </div>
                   <div className="rp-field">
-                    <label htmlFor="a-phone">Phone for delivery updates (optional)</label>
-                    <input id="a-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+44 7700 900123" value={addr.phone ?? ""} onChange={set("phone")} />
+                    <label htmlFor="a-phone">{API_LIVE ? "Phone for delivery updates" : "Phone for delivery updates (optional)"}</label>
+                    <input id="a-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 98765 43210" value={addr.phone ?? ""} onChange={set("phone")} />
                   </div>
                   <label className="rp-check">
                     <input type="checkbox" checked={saveAddr} onChange={(e) => setSaveAddr(e.target.checked)} />
@@ -437,6 +453,8 @@ export default function CheckoutClient() {
             <dl className="rp-rows rp-rows--lg">
               <div className="rp-bold"><dt>Subtotal</dt><dd>{money(subtotal)}</dd></div>
               {discount > 0 && <div className="bd-save"><dt>Offer discount ({couponCode})</dt><dd>− {money(discount)}</dd></div>}
+              {giftWrapFee > 0 && <div><dt>Gift wrap</dt><dd>{money(giftWrapFee)}</dd></div>}
+              {codFee > 0 && <div><dt>Cash on delivery fee</dt><dd>{money(codFee)}</dd></div>}
               <div>
                 <dt>Shipping</dt>
                 <dd>{shipping === 0 ? "Free" : shipping !== null ? money(shipping) : pin === "unavailable" ? "Unavailable for this address" : "After address entry"}</dd>

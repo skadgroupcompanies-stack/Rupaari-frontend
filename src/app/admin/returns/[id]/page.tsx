@@ -5,7 +5,16 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Badge, Btn, Card, Empty, Field, Modal, PageHeader, StatusBadge, Thumb, money, uid } from "@/components/admin/ui";
 import { useAdmin } from "@/components/admin/AdminShell";
+import { API_LIVE } from "@/lib/api";
+import {
+  approveAdminReturn,
+  pickupAdminReturn,
+  receiveAdminReturn,
+  refundAdminReturn,
+  rejectAdminReturn,
+} from "@/lib/admin/apiLiveOps";
 import { parseRetId } from "@/lib/admin/orders";
+import { refreshAdminLive } from "@/lib/admin/useAdminData";
 import { RETURN_STEPS, fmtShort, fmtTime, itemKey, itemMeta, sameItem, type ReturnInfo } from "@/lib/orders";
 import { RETURN_WINDOW_DAYS } from "@/lib/checkout";
 
@@ -40,11 +49,24 @@ export default function ReturnReview() {
   };
   const now = () => new Date().toISOString();
 
-  const approve = () => {
+  const approve = async () => {
+    if (API_LIVE && r?.serverId) {
+      const res = await approveAdminReturn(r.serverId);
+      if (!res.ok) return toast(res.error.message, "err");
+      await refreshAdminLive();
+      return toast("Return approved. Pickup booked for two days from now.");
+    }
     patchReturn({ status: "approved", pickupDate: new Date(Date.now() + 2 * 86_400_000).toISOString() }, "Approved");
     toast("Return approved. Pickup booked for two days from now.");
   };
-  const reject = () => {
+  const reject = async () => {
+    if (API_LIVE && r?.serverId) {
+      const res = await rejectAdminReturn(r.serverId, rejNote);
+      if (!res.ok) return toast(res.error.message, "err");
+      setRej(false);
+      await refreshAdminLive();
+      return toast("Return rejected");
+    }
     set("orders", (prev) => prev.map((x) => (x.id === o.id ? { ...x, items: x.items.map((i) => (sameItem(i, it) ? { ...i, return: undefined, nonReturnable: true } : i)) } : x)));
     set("meta", (prev) => {
       const m = prev[o.id] ?? { id: o.id, notes: [], timeline: [] };
@@ -56,12 +78,38 @@ export default function ReturnReview() {
   };
   const refund = async () => {
     if (!(await confirm({ title: `Refund ${money(amount)}?`, body: result === "accepted" ? "The piece goes back into stock and the refund is recorded." : "The piece is quarantined (not restocked) and the refund is recorded.", label: "Issue refund" }))) return;
+    if (API_LIVE && r?.serverId) {
+      const res = await refundAdminReturn(r.serverId, result, inspect);
+      if (!res.ok) return toast(res.error.message, "err");
+      await refreshAdminLive();
+      return toast(`Refund of ${money(amount)} recorded`);
+    }
     patchReturn({ status: "refunded", refundedAt: now() }, "Refunded", `${result === "accepted" ? "Restocked" : "Quarantined"}. ${inspect}`.trim());
     if (result === "accepted") {
       set("stock", (prev) => prev.map((s) => (s.id === it.id ? { ...s, onHand: s.onHand + it.qty, sizes: s.sizes && it.size ? { ...s.sizes, [it.size]: (s.sizes[it.size] ?? 0) + it.qty } : s.sizes } : s)));
       set("ledger", (prev) => [{ id: uid("mv"), at: now(), productId: it.id, size: it.size, type: "return", qty: it.qty, by: session.name, note: `Return ${o.id}` }, ...prev]);
     }
     toast(`Refund of ${money(amount)} recorded`);
+  };
+  const markPicked = async () => {
+    if (API_LIVE && r?.serverId) {
+      const res = await pickupAdminReturn(r.serverId);
+      if (!res.ok) return toast(res.error.message, "err");
+      await refreshAdminLive();
+      return toast("Marked as picked up");
+    }
+    patchReturn({ status: "picked-up", pickedUpAt: now() }, "Picked up");
+    toast("Marked as picked up");
+  };
+  const markReceived = async () => {
+    if (API_LIVE && r?.serverId) {
+      const res = await receiveAdminReturn(r.serverId);
+      if (!res.ok) return toast(res.error.message, "err");
+      await refreshAdminLive();
+      return toast("Marked as received");
+    }
+    patchReturn({ status: "received", receivedAt: now() }, "Received");
+    toast("Marked as received");
   };
 
   const steps = [
@@ -120,20 +168,20 @@ export default function ReturnReview() {
               {r.status === "requested" && (
                 <div style={{ display: "grid", gap: 10 }}>
                   <p className="adm-sub">Check the photos and reason, then approve or reject.</p>
-                  <Btn onClick={approve}>Approve and book pickup</Btn>
+                  <Btn onClick={() => void approve()}>Approve and book pickup</Btn>
                   <Btn variant="danger" onClick={() => setRej(true)}>Reject</Btn>
                 </div>
               )}
               {r.status === "approved" && (
                 <div style={{ display: "grid", gap: 10 }}>
                   <p className="adm-sub">Pickup on {r.pickupDate ? fmtShort(r.pickupDate) : "the booked date"}.</p>
-                  <Btn onClick={() => { patchReturn({ status: "picked-up", pickedUpAt: now() }, "Picked up"); toast("Marked as picked up"); }}>Mark as picked up</Btn>
+                  <Btn onClick={() => void markPicked()}>Mark as picked up</Btn>
                 </div>
               )}
               {r.status === "picked-up" && (
                 <div style={{ display: "grid", gap: 10 }}>
                   <p className="adm-sub">On its way back to the studio.</p>
-                  <Btn onClick={() => { patchReturn({ status: "received", receivedAt: now() }, "Received"); toast("Marked as received"); }}>Mark as received</Btn>
+                  <Btn onClick={() => void markReceived()}>Mark as received</Btn>
                 </div>
               )}
               {r.status === "received" && (
@@ -147,7 +195,7 @@ export default function ReturnReview() {
                   <Field label="Inspection notes"><textarea className="adm-in" value={inspect} onChange={(e) => setInspect(e.target.value)} /></Field>
                   <Field label="Resolution"><input className="adm-in" value={`Refund ${money(amount)} to the original payment method`} disabled /></Field>
                   {needOwner && <div className="adm-alert"><span>This refund is above {money(d.settings.refundLimit)}. {why("refund_big")}.</span></div>}
-                  <Btn disabled={needOwner} onClick={refund}>Issue refund</Btn>
+                  <Btn disabled={needOwner} onClick={() => void refund()}>Issue refund</Btn>
                 </div>
               )}
             </Card>
@@ -160,7 +208,7 @@ export default function ReturnReview() {
           </Card>
         </div>
       </div>
-      <Modal open={rej} onClose={() => setRej(false)} title="Reject this return" footer={<><Btn variant="ghost" onClick={() => setRej(false)}>Cancel</Btn><Btn variant="danger" disabled={!rejNote.trim()} onClick={reject}>Reject return</Btn></>}>
+      <Modal open={rej} onClose={() => setRej(false)} title="Reject this return" footer={<><Btn variant="ghost" onClick={() => setRej(false)}>Cancel</Btn><Btn variant="danger" disabled={!rejNote.trim()} onClick={() => void reject()}>Reject return</Btn></>}>
         <Field label="Reason shown in the record" hint="The item is marked non-returnable on the customer's order page."><textarea className="adm-in" value={rejNote} onChange={(e) => setRejNote(e.target.value)} /></Field>
       </Modal>
     </>

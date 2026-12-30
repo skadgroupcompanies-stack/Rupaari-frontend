@@ -5,6 +5,9 @@ import { useState } from "react";
 import { Badge, Btn, Card, Check, Empty, Field, Modal, PageHeader, Thumb, money } from "@/components/admin/ui";
 import { useAdmin } from "@/components/admin/AdminShell";
 import { useOrderActions } from "@/components/admin/orderActions";
+import { API_LIVE } from "@/lib/api";
+import { bulkShipAdminOrders } from "@/lib/admin/apiLiveOps";
+import { refreshAdminLive } from "@/lib/admin/useAdminData";
 import { itemMeta, fmtShort, type Order } from "@/lib/orders";
 import type { OrderMeta } from "@/lib/admin/types";
 
@@ -26,7 +29,17 @@ export default function Fulfilment() {
   const ck = (id: string) => checks[id] ?? { sku: false, quality: false, photo: false };
   const setCk = (id: string, k: "sku" | "quality" | "photo", v: boolean) => setChecks((c) => ({ ...c, [id]: { ...ck(id), [k]: v } }));
 
-  const bulkShip = () => {
+  const bulkShip = async () => {
+    if (API_LIVE) {
+      const ids = picked.map((id) => d.orders.find((x) => x.id === id)?.serverId || id);
+      const r = await bulkShipAdminOrders(ids, courier);
+      if (!r.ok) return toast(r.error.message, "err");
+      await refreshAdminLive();
+      toast(`${r.data.count} ${r.data.count === 1 ? "shipment" : "shipments"} created`);
+      setPicked([]);
+      setOpen(false);
+      return;
+    }
     const stamp = Date.now();
     picked.forEach((id, i) => {
       const o = d.orders.find((x) => x.id === id);
@@ -102,8 +115,8 @@ export default function Fulfilment() {
         </>
       ))}
 
-      <Modal open={open} onClose={() => setOpen(false)} title={`Create ${picked.length} ${picked.length === 1 ? "shipment" : "shipments"}`} footer={<><Btn variant="ghost" onClick={() => setOpen(false)}>Cancel</Btn><Btn onClick={bulkShip}>Create shipments</Btn></>}>
-        <Field label="Courier" hint="Demo tracking numbers are generated. A real courier service replaces this with live labels."><select className="adm-in" value={courier} onChange={(e) => setCourier(e.target.value)}>{COURIERS.map((c) => <option key={c}>{c}</option>)}</select></Field>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Create ${picked.length} ${picked.length === 1 ? "shipment" : "shipments"}`} footer={<><Btn variant="ghost" onClick={() => setOpen(false)}>Cancel</Btn><Btn onClick={() => void bulkShip()}>Create shipments</Btn></>}>
+        <Field label="Courier" hint={API_LIVE ? "AWBs are generated and orders move to Shipped in the database." : "Demo tracking numbers are generated."}><select className="adm-in" value={courier} onChange={(e) => setCourier(e.target.value)}>{COURIERS.map((c) => <option key={c}>{c}</option>)}</select></Field>
       </Modal>
     </>
   );

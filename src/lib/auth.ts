@@ -221,11 +221,15 @@ export const getProfile = (id: string): Profile => {
 export const hasPassword = (id: string) => !API_LIVE && readUsers().some((u) => u.id === id);
 
 /** Saves the name and extra details, and keeps the signed-in session in step. */
-export function updateProfile(id: string, name: string, profile: Profile): { ok: boolean; message?: string } {
+export async function updateProfile(id: string, name: string, profile: Profile): Promise<{ ok: boolean; message?: string }> {
   if (!name.trim()) return { ok: false, message: "Enter your name." };
   if (API_LIVE) {
-    // The name is saved on the server. Date of birth, gender and the second contact are kept on this device only.
-    void api("/me/", { method: "PATCH", body: { full_name: name.trim() } });
+    const body: Record<string, unknown> = { full_name: name.trim() };
+    if (id.includes("@") && profile.altContact !== undefined) {
+      body.phone = profile.altContact.trim() || null;
+    }
+    const r = await api<ApiUser>("/me/", { method: "PATCH", body });
+    if (!r.ok) return { ok: false, message: r.error.message };
     try {
       localStorage.setItem(PROFILE_KEY(id), JSON.stringify(profile));
       const store = sessionStorage.getItem(SESSION) ? sessionStorage : localStorage;

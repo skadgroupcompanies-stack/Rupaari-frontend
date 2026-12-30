@@ -148,8 +148,12 @@ export interface Note {
 }
 export interface CustMeta {
   id: string; // lower-case email or phone
+  serverId?: string;
   name: string;
   country: string;
+  ordersCount?: number;
+  spentRupees?: number;
+  lastOrderAt?: string;
   notes: Note[];
   consent: { email: boolean; sms: boolean; whatsapp: boolean; at: string };
 }

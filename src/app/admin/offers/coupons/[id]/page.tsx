@@ -4,7 +4,10 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Btn, Card, Empty, Field, PageHeader, Toggle, money, toNum, uid } from "@/components/admin/ui";
 import { useAdmin } from "@/components/admin/AdminShell";
+import { API_LIVE } from "@/lib/api";
+import { deleteAdminCoupon, saveAdminCoupon } from "@/lib/admin/apiLiveOps";
 import { blankCoupon } from "@/lib/admin/seed";
+import { refreshAdminLive } from "@/lib/admin/useAdminData";
 import type { Coupon } from "@/lib/admin/types";
 
 const say = (c: Coupon) => {
@@ -21,10 +24,12 @@ export default function CouponPage() {
   const found = id === "new" ? undefined : d.coupons.find((c) => c.id === id);
   const [c, setC] = useState<Coupon>(() => found ?? { ...blankCoupon(), id: uid("cp") });
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
   if (id !== "new" && !found) return <Empty title="Coupon not found" action={<Btn href="/admin/offers" variant="ghost">Back to offers</Btn>} />;
   const up = <K extends keyof Coupon>(k: K, v: Coupon[K]) => setC((x) => ({ ...x, [k]: v }));
 
-  const save = () => {
+  const save = async () => {
     const code = c.code.trim().toUpperCase().replace(/\s+/g, "");
     if (!code) return setErr("Enter a code.");
     if (d.coupons.some((x) => x.id !== c.id && x.code === code)) return setErr("That code already exists.");
@@ -32,6 +37,16 @@ export default function CouponPage() {
     if (c.type === "percent" && c.value > 100) return setErr("A percentage cannot be above 100.");
     if (c.endsAt < c.startsAt) return setErr("The end date is before the start date.");
     const next = { ...c, code };
+    if (API_LIVE) {
+      setBusy(true);
+      setErr("");
+      const r = await saveAdminCoupon(next, id === "new");
+      setBusy(false);
+      if (!r.ok) return setErr(r.error.message);
+      await refreshAdminLive();
+      toast("Coupon saved");
+      return router.push("/admin/offers");
+    }
     set("coupons", (p) => (p.some((x) => x.id === next.id) ? p.map((x) => (x.id === next.id ? next : x)) : [next, ...p]));
     log("Coupon", code, found ? "Updated" : "Created");
     toast("Coupon saved");
@@ -39,6 +54,13 @@ export default function CouponPage() {
   };
   const remove = async () => {
     if (!(await confirm({ title: `Delete ${c.code}?`, label: "Delete", danger: true }))) return;
+    if (API_LIVE) {
+      const r = await deleteAdminCoupon(c.id);
+      if (!r.ok) return setErr(r.error.message);
+      await refreshAdminLive();
+      toast("Coupon deleted");
+      return router.replace("/admin/offers");
+    }
     set("coupons", (p) => p.filter((x) => x.id !== c.id));
     log("Coupon", c.code, "Deleted");
     router.replace("/admin/offers");
@@ -46,7 +68,7 @@ export default function CouponPage() {
 
   return (
     <>
-      <PageHeader back={{ href: "/admin/offers", label: "Offers" }} title={found ? c.code : "New coupon"} actions={found && <Btn variant="danger" icon="trash" disabled={!can("delete")} title={why("delete")} onClick={remove}>Delete</Btn>} />
+      <PageHeader back={{ href: "/admin/offers", label: "Offers" }} title={found ? c.code : "New coupon"} actions={found && <Btn variant="danger" icon="trash" disabled={!can("delete")} title={why("delete")} onClick={() => void remove()}>Delete</Btn>} />
       {err && <div className="adm-alert adm-alert--red" role="alert">{err}</div>}
       <div className="adm-cols">
         <Card title="Coupon">
@@ -69,7 +91,7 @@ export default function CouponPage() {
             <p className="adm-sub" style={{ marginTop: 6 }}>{say(c)}</p>
             <p className="adm-hint" style={{ marginTop: 10 }}>Valid {c.startsAt} to {c.endsAt}. Used {c.used} times.</p>
           </Card>
-          <div><Btn onClick={save}>Save coupon</Btn></div>
+          <div><Btn disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save coupon"}</Btn></div>
         </div>
       </div>
     </>

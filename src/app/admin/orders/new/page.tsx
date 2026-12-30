@@ -4,8 +4,11 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Btn, Card, Field, PageHeader, money, toNum } from "@/components/admin/ui";
 import { useAdmin } from "@/components/admin/AdminShell";
+import { API_LIVE } from "@/lib/api";
+import { createManualAdminOrder } from "@/lib/admin/apiLiveOps";
 import { deriveCustomers } from "@/lib/admin/customers";
 import { emptyMeta, entry } from "@/lib/admin/orders";
+import { refreshAdminLive } from "@/lib/admin/useAdminData";
 import { COUNTRIES } from "@/lib/countries";
 import { shippingFor } from "@/lib/checkout";
 import { colourway, nextOrderId, type Address, type Order, type PayMethod } from "@/lib/orders";
@@ -25,11 +28,12 @@ export default function NewOrder() {
   const [pay, setPay] = useState<PayMethod>("upi");
   const [gift, setGift] = useState("");
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const india = addr.country === "India";
   const priced = lines.map((l) => ({ l, p: d.products.find((p) => p.id === l.productId) })).filter((x) => x.p);
   const subtotal = priced.reduce((a, { l, p }) => a + (p?.price ?? 0) * l.qty, 0);
-  const shipping = priced.length ? shippingFor(addr.country) : 0;
+  const shipping = priced.length ? shippingFor(addr.country, subtotal) : 0;
 
   const pickCustomer = (v: string) => {
     setEmail(v);
@@ -41,12 +45,37 @@ export default function NewOrder() {
   };
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
 
-  const submit = () => {
+  const submit = async () => {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErr("Enter the customer's email address.");
     for (const k of ["name", "line1", "city", "pin", "country"] as const) if (!addr[k].trim()) return setErr("Fill in the delivery address.");
     if (!priced.length) return setErr("Add at least one product.");
     for (const { l, p } of priced) if (p && p.sizes.length && !l.size) return setErr(`Choose a size for ${p.name}.`);
     if (!india && pay !== "card") return setErr("Outside India only card payment is available.");
+    if (API_LIVE) {
+      setBusy(true);
+      setErr("");
+      const r = await createManualAdminOrder({
+        email: email.trim(),
+        shipping_address: {
+          name: addr.name.trim(),
+          phone: (addr.phone ?? "").trim(),
+          line1: addr.line1.trim(),
+          line2: addr.area.trim(),
+          city: addr.city.trim(),
+          state: addr.state.trim(),
+          pincode: addr.pin.trim(),
+          country: addr.country,
+        },
+        items: priced.map(({ l, p }) => ({ product_id: p!.id, ...(l.size ? { size: l.size } : {}), qty: l.qty })),
+        payment: pay,
+        ...(gift.trim() ? { gift: gift.trim() } : {}),
+      });
+      setBusy(false);
+      if (!r.ok) return setErr(r.error.message);
+      await refreshAdminLive();
+      toast(`Order ${r.data.order_no} created`);
+      return router.push(`/admin/orders/${r.data.order_no}`);
+    }
     const id = nextOrderId(d.orders);
     const order: Order = {
       id, placedAt: new Date().toISOString(), stage: 0, contact: email.trim(), payment: pay, address: addr,
@@ -128,7 +157,7 @@ export default function NewOrder() {
               <div><dt>Shipping ({addr.country || "India"})</dt><dd>{money(shipping)}</dd></div>
               <div className="is-total"><dt>Total</dt><dd>{money(subtotal + shipping)}</dd></div>
             </dl>
-            <div style={{ marginTop: 16 }}><Btn onClick={submit}>Create order</Btn></div>
+            <div style={{ marginTop: 16 }}><Btn disabled={busy} onClick={() => void submit()}>{busy ? "Creating…" : "Create order"}</Btn></div>
           </Card>
         </div>
       </div>

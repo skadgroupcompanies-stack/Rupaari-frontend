@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { RETURN_REASONS, itemMeta, returnState, sameItem } from "@/lib/orders";
+import { API_LIVE } from "@/lib/api";
+import { fetchMyOrders, submitLiveReturn } from "@/lib/liveOrders";
+import { RETURN_REASONS, itemMeta, loadOrders, returnState, sameItem, saveOrders } from "@/lib/orders";
 import { money } from "@/lib/products";
 import Crumbs from "./Crumbs";
 import { Icon } from "./Icon";
 import { AddressBlock, Thumb } from "./OrderParts";
 import { useOrders } from "./useOrders";
+import { useSession } from "./useSession";
 
-type Photo = { name: string; url: string };
+type Photo = { name: string; url: string; file?: File };
 const MAX = 4;
 
 export default function ReturnRequest({ id }: { id: string }) {
@@ -18,6 +21,7 @@ export default function ReturnRequest({ id }: { id: string }) {
   const sp = useSearchParams();
   const itemId = sp.get("item");
   const sizeParam = sp.get("size") ?? undefined;
+  const { user } = useSession();
   const { orders, ready, update } = useOrders();
   const o = orders.find((x) => x.id === id);
   const it = o?.items.find((i) => sameItem(i, { id: itemId ?? "", size: sizeParam })) ?? (o?.items.length === 1 ? o.items[0] : undefined);
@@ -27,6 +31,7 @@ export default function ReturnRequest({ id }: { id: string }) {
   const [details, setDetails] = useState("");
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => () => photos.forEach((p) => URL.revokeObjectURL(p.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -54,14 +59,33 @@ export default function ReturnRequest({ id }: { id: string }) {
       if (!f.type.startsWith("image/")) { setErr("Please choose image files only."); continue; }
       if (f.size > 8 * 1024 * 1024) { setErr(`${f.name} is larger than 8 MB.`); continue; }
       if (next.length >= MAX) { setErr(`You can add up to ${MAX} photos.`); break; }
-      next.push({ name: f.name, url: URL.createObjectURL(f) });
+      next.push({ name: f.name, url: URL.createObjectURL(f), file: f });
     }
     setPhotos(next);
     if (file.current) file.current.value = "";
   };
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (API_LIVE && o.serverId && it.serverItemId) {
+      setBusy(true);
+      setErr("");
+      const r = await submitLiveReturn(
+        o.serverId,
+        { item_id: it.serverItemId, type: kind, reason_code: reason, notes: details.trim() },
+        photos.map((p) => p.file).filter((f): f is File => Boolean(f)),
+      );
+      if (!r.ok) {
+        setBusy(false);
+        return setErr(r.message ?? "Could not submit your return request.");
+      }
+      if (user) {
+        const fresh = await fetchMyOrders(user.id);
+        if (fresh.ok) saveOrders([...fresh.data, ...loadOrders().filter((x) => x.userId !== user.id)]);
+      }
+      setBusy(false);
+      return router.push(`/account/orders/${o.id}`);
+    }
     update(o.id, (x) => ({
       ...x,
       items: x.items.map((y) => (sameItem(y, it) ? { ...y, return: { kind, status: "requested", reason, details: details.trim(), photos: photos.map((p) => p.name), requestedAt: new Date().toISOString() } } : y)),
@@ -109,7 +133,7 @@ export default function ReturnRequest({ id }: { id: string }) {
               {err && <p className="rp-err" role="alert"><Icon name="warning" />{err}</p>}
             </div>
             <p className="rt-note">We’ll review your request before arranging a pickup.</p>
-            <button type="submit" className="btn w-full">{kind === "exchange" ? "Submit exchange request" : "Submit return request"}</button>
+            <button type="submit" className="btn w-full" disabled={busy}>{busy ? "Submitting…" : kind === "exchange" ? "Submit exchange request" : "Submit return request"}</button>
           </form>
 
           <aside className="rp-card rt-side" aria-label="Return summary">

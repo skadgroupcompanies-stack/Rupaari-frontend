@@ -2,10 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { API_LIVE, AUTH_EXPIRED, api } from "@/lib/api";
 import { loadOrders, orderEvent, saveOrders } from "@/lib/orders";
 import { loadLive, pushCollection, pushProduct, removeCollection, removeProduct } from "./apiAdmin";
+import {
+  fetchAdminCoupons,
+  fetchAdminCustomers,
+  fetchAdminLiveSettings,
+  fetchAdminOrders,
+  fetchInventoryLedger,
+} from "./apiLiveOps";
 import { seedBanners, seedCollections, seedKurtiCollections, seedCoupons, seedCustMeta, seedLedger, seedOrders, seedProducts, seedSettings, seedStock, seedTeam } from "./seed";
 import { SAMPLE_IDS } from "@/lib/products";
 import { emptySite } from "@/lib/siteContent";
-import type { AdminSession, AuditEntry, Data } from "./types";
+import type { AdminSession, AuditEntry, Data, Settings } from "./types";
 
 const P = "rupaari.admin.";
 export const ADMIN_EVENT = "rupaari:admin";
@@ -114,38 +121,62 @@ function purgeSamples() {
   }
 }
 
-/* ---------- live backend: products, stock and collections come from the database ---------- */
-type Live = { products: Data["products"]; stock: Data["stock"]; collections: Data["collections"] };
+/* ---------- live backend: store data comes from PostgreSQL ---------- */
+const DEFAULT_LIVE_SETTINGS: Settings = {
+  zones: [{ id: "z-in", name: "India", countries: "India", rate: 250, eta: "3 to 6 days" }],
+  codEnabled: true,
+  codMax: 50000,
+  codPins: "",
+  returnWindow: 7,
+  returnReasons: ["Item arrived damaged", "Wrong item received", "Not as described", "Colour differs from the photographs", "Other"],
+  refundLimit: 25000,
+  freeShipFrom: 5000,
+  giftWrapPrice: 200,
+  templates: [],
+};
+
+type Live = {
+  products: Data["products"];
+  stock: Data["stock"];
+  collections: Data["collections"];
+  orders: Data["orders"];
+  meta: Data["meta"];
+  coupons: Data["coupons"];
+  custMeta: Data["custMeta"];
+  ledger: Data["ledger"];
+  settings: Data["settings"];
+};
 let live: Live | null = null;
 export const SYNC_EVENT = "rupaari:admin-sync";
 const say = (ok: boolean, message: string) => window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: { ok, message } }));
-const readOverrides = (): Record<string, Data["stock"][number]> => {
-  try {
-    const raw = localStorage.getItem(P + "stockOverrides");
-    return raw ? (JSON.parse(raw) as Record<string, Data["stock"][number]>) : {};
-  } catch {
-    return {};
-  }
-};
-const writeOverrides = (m: Record<string, Data["stock"][number]>) => {
-  try {
-    if (Object.keys(m).length === 0) localStorage.removeItem(P + "stockOverrides");
-    else localStorage.setItem(P + "stockOverrides", JSON.stringify(m));
-  } catch {
-    /* ignore */
-  }
-};
+
 async function refreshLive() {
-  const r = await loadLive();
-  if (r.ok) {
-    const ov = readOverrides();
-    live = {
-      ...r.data,
-      stock: r.data.stock.map((s) => ov[s.id] ?? s),
-    };
-  } else if (r.error.status !== 401 && r.error.status !== 403) say(false, r.error.message);
+  const [catRes, ordRes, cpRes, custRes, ledRes, setRes] = await Promise.all([
+    loadLive(),
+    fetchAdminOrders(),
+    fetchAdminCoupons(),
+    fetchAdminCustomers(),
+    fetchInventoryLedger(),
+    fetchAdminLiveSettings(),
+  ]);
+  if (!catRes.ok && catRes.error.status !== 401 && catRes.error.status !== 403) {
+    say(false, catRes.error.message);
+  }
+  const prev = live;
+  live = {
+    products: catRes.ok ? catRes.data.products : (prev?.products ?? []),
+    stock: catRes.ok ? catRes.data.stock : (prev?.stock ?? []),
+    collections: catRes.ok ? catRes.data.collections : (prev?.collections ?? []),
+    orders: ordRes.ok ? ordRes.data.orders : (prev?.orders ?? []),
+    meta: ordRes.ok ? ordRes.data.meta : (prev?.meta ?? {}),
+    coupons: cpRes.ok ? cpRes.data : (prev?.coupons ?? []),
+    custMeta: custRes.ok ? custRes.data : (prev?.custMeta ?? []),
+    ledger: ledRes.ok ? ledRes.data : (prev?.ledger ?? []),
+    settings: setRes.ok ? setRes.data : (prev?.settings ?? DEFAULT_LIVE_SETTINGS),
+  };
   window.dispatchEvent(new Event(ADMIN_EVENT));
 }
+export const refreshAdminLive = refreshLive;
 /** If the sign-in cookie is gone or belongs to a customer, drop the saved admin session so the login page shows. */
 async function checkLogin() {
   const r = await api<{ role: string | null }>("/me/");
@@ -168,21 +199,36 @@ function loadAll(): Data {
   if (!API_LIVE) {
     purgeSamples();
     loadDemoOrders();
+    return {
+      products: readKey("products", seedProducts),
+      stock: readKey("stock", seedStock),
+      ledger: readKey("ledger", seedLedger),
+      collections: loadCollections(),
+      banners: readKey("banners", seedBanners),
+      coupons: readKey("coupons", seedCoupons),
+      custMeta: readKey("custMeta", seedCustMeta),
+      meta: readKey("meta", () => ({}) as Data["meta"]),
+      settings: readKey("settings", seedSettings),
+      team: readKey("team", seedTeam),
+      audit: readKey("audit", () => [] as AuditEntry[]),
+      site: readKey("site", emptySite),
+      orders: loadOrders(),
+    };
   }
   return {
-    products: API_LIVE ? (live?.products ?? []) : readKey("products", seedProducts),
-    stock: API_LIVE ? (live?.stock ?? []) : readKey("stock", seedStock),
-    ledger: readKey("ledger", seedLedger),
-    collections: API_LIVE ? (live?.collections ?? []) : loadCollections(),
-    banners: readKey("banners", seedBanners),
-    coupons: readKey("coupons", seedCoupons),
-    custMeta: readKey("custMeta", seedCustMeta),
-    meta: readKey("meta", () => ({}) as Data["meta"]),
-    settings: readKey("settings", seedSettings),
-    team: readKey("team", seedTeam),
+    products: live?.products ?? [],
+    stock: live?.stock ?? [],
+    ledger: live?.ledger ?? [],
+    collections: live?.collections ?? [],
+    banners: [],
+    coupons: live?.coupons ?? [],
+    custMeta: live?.custMeta ?? [],
+    meta: live?.meta ?? {},
+    settings: live?.settings ?? DEFAULT_LIVE_SETTINGS,
+    team: [],
     audit: readKey("audit", () => [] as AuditEntry[]),
-    site: readKey("site", emptySite),
-    orders: loadOrders(),
+    site: emptySite(),
+    orders: live?.orders ?? [],
   };
 }
 
@@ -228,15 +274,20 @@ export function useAdminData() {
           say(false, r.error.message);
           continue;
         }
-        const ov = readOverrides();
-        const resolvedStock = sentStock && r.data.stock.onHand !== sentStock.onHand ? sentStock : r.data.stock;
-        if (sentStock && r.data.stock.onHand === sentStock.onHand && ov[id]) {
-          delete ov[id];
-          writeOverrides(ov);
-        }
         live = {
+          ...(live ?? {
+            products: [],
+            stock: [],
+            collections: [],
+            orders: [],
+            meta: {},
+            coupons: [],
+            custMeta: [],
+            ledger: [],
+            settings: DEFAULT_LIVE_SETTINGS,
+          }),
           products: (ref.current?.products ?? []).map((x) => (x.id === id ? r.data.product : x)),
-          stock: (ref.current?.stock ?? []).some((x) => x.id === id) ? (ref.current?.stock ?? []).map((x) => (x.id === id ? resolvedStock : x)) : [...(ref.current?.stock ?? []), resolvedStock],
+          stock: (ref.current?.stock ?? []).some((x) => x.id === id) ? (ref.current?.stock ?? []).map((x) => (x.id === id ? r.data.stock : x)) : [...(ref.current?.stock ?? []), r.data.stock],
           collections: ref.current?.collections ?? [],
         };
         window.dispatchEvent(new Event(ADMIN_EVENT));
@@ -263,7 +314,22 @@ export function useAdminData() {
           } else say(false, r.error.message);
           continue;
         }
-        live = { products: ref.current?.products ?? [], stock: ref.current?.stock ?? [], collections: (ref.current?.collections ?? []).map((x) => (x.id === id ? r.data : x)) };
+        live = {
+          ...(live ?? {
+            products: [],
+            stock: [],
+            collections: [],
+            orders: [],
+            meta: {},
+            coupons: [],
+            custMeta: [],
+            ledger: [],
+            settings: DEFAULT_LIVE_SETTINGS,
+          }),
+          products: ref.current?.products ?? [],
+          stock: ref.current?.stock ?? [],
+          collections: (ref.current?.collections ?? []).map((x) => (x.id === id ? r.data : x)),
+        };
         window.dispatchEvent(new Event(ADMIN_EVENT));
       }
       if (!failed) say(true, "Saved to the store database");
@@ -324,12 +390,22 @@ export function useAdminData() {
     const cur = ref.current;
     if (!cur) return false;
     const value = typeof next === "function" ? (next as (p: Data[typeof key]) => Data[typeof key])(cur[key]) : next;
-    if (key === "orders") saveOrders(value as Data["orders"]);
-    else if (API_LIVE && (key === "products" || key === "stock" || key === "collections")) {
+    if (key === "orders") {
+      if (!API_LIVE) saveOrders(value as Data["orders"]);
+      else if (live) live = { ...live, orders: value as Data["orders"] };
+    } else if (API_LIVE && (key === "products" || key === "stock" || key === "collections" || key === "meta" || key === "coupons" || key === "custMeta" || key === "ledger" || key === "settings")) {
       live = {
-        products: live?.products ?? cur.products,
-        stock: live?.stock ?? cur.stock,
-        collections: live?.collections ?? cur.collections,
+        ...(live ?? {
+          products: cur.products,
+          stock: cur.stock,
+          collections: cur.collections,
+          orders: cur.orders,
+          meta: cur.meta,
+          coupons: cur.coupons,
+          custMeta: cur.custMeta,
+          ledger: cur.ledger,
+          settings: cur.settings,
+        }),
         [key]: value,
       };
     } else if (!writeKey(key as string, value)) return false;
@@ -348,15 +424,6 @@ export function useAdminData() {
           q.dropCols.add(o.id);
         }
       });
-      if (key === "stock") {
-        const ov = readOverrides();
-        const prevStock = cur.stock;
-        (value as Data["stock"]).forEach((n) => {
-          const old = prevStock.find((x) => x.id === n.id);
-          if (!old || !same(old, n)) ov[n.id] = n;
-        });
-        writeOverrides(ov);
-      }
       if (q.timer) clearTimeout(q.timer);
       q.timer = setTimeout(flush, 500);
     }
@@ -369,15 +436,6 @@ export function useAdminData() {
         if (!old || !same(old, n)) q.save.add(n.id);
       });
       if (key === "products") prev.forEach((o) => !next.some((n) => n.id === o.id) && (q.save.delete(o.id), q.drop.add(o.id)));
-      if (key === "stock") {
-        const ov = readOverrides();
-        const prevStock = cur.stock;
-        (value as Data["stock"]).forEach((n) => {
-          const old = prevStock.find((x) => x.id === n.id);
-          if (!old || !same(old, n)) ov[n.id] = n;
-        });
-        writeOverrides(ov);
-      }
       if (q.timer) clearTimeout(q.timer);
       q.timer = setTimeout(flush, 500);
     }

@@ -28,7 +28,22 @@ export function deriveCustomers(d: Pick<Data, "orders" | "custMeta" | "meta">): 
     map.set(id, cur);
   });
   d.custMeta.forEach((m) => {
-    if (!map.has(m.id)) map.set(m.id, { id: m.id, name: m.name, contact: m.id, country: m.country, orders: [], spent: 0, meta: m });
+    if (!map.has(m.id)) {
+      map.set(m.id, {
+        id: m.id,
+        name: m.name,
+        contact: m.id,
+        country: m.country,
+        orders: [],
+        spent: m.spentRupees ?? 0,
+        last: m.lastOrderAt,
+        meta: m,
+      });
+    } else {
+      const cur = map.get(m.id)!;
+      if (m.spentRupees !== undefined && cur.orders.length === 0) cur.spent = m.spentRupees;
+      if (m.lastOrderAt && (!cur.last || m.lastOrderAt > cur.last)) cur.last = m.lastOrderAt;
+    }
   });
   return [...map.values()].sort((a, b) => (b.last ?? "").localeCompare(a.last ?? ""));
 }

@@ -6,6 +6,8 @@ export type ReturnStatus = "requested" | "approved" | "picked-up" | "received" |
 export const RETURN_STEPS: ReturnStatus[] = ["requested", "approved", "picked-up", "received", "refunded"];
 
 export interface ReturnInfo {
+  /** backend ReturnRequest UUID when loaded from database */
+  serverId?: string;
   /** "exchange" = a free one-time swap for another piece of equal or higher value */
   kind?: "return" | "exchange";
   status: ReturnStatus;
@@ -20,6 +22,8 @@ export interface ReturnInfo {
 }
 export interface OrderItem {
   id: string;
+  /** backend OrderItem UUID when loaded from database */
+  serverItemId?: string;
   name: string;
   price: number;
   qty: number;

@@ -1,6 +1,5 @@
 "use client";
 
-import { API_LIVE } from "@/lib/api";
 import { useState } from "react";
 import { describe, liveOffers, useCoupon } from "@/lib/coupons";
 import { money } from "@/lib/products";
@@ -13,11 +12,10 @@ export default function CouponBox({ subtotal, tab = 0 }: { subtotal: number; tab
   const [input, setInput] = useState("");
   const [msg, setMsg] = useState("");
   const offers = open ? liveOffers() : [];
-  if (API_LIVE) return null;
 
-  const submit = (value: string) => {
+  const submit = async (value: string) => {
     if (!value.trim()) return setMsg("Enter a coupon code.");
-    const r = apply(value);
+    const r = await apply(value);
     setMsg(r.ok ? "" : r.message);
     if (r.ok) {
       setInput("");
@@ -52,7 +50,7 @@ export default function CouponBox({ subtotal, tab = 0 }: { subtotal: number; tab
           className="cpn-form"
           onSubmit={(e) => {
             e.preventDefault();
-            submit(input);
+            void submit(input);
           }}
         >
           <input aria-label="Coupon code" tabIndex={tab} value={input} onChange={(e) => { setInput(e.target.value.toUpperCase()); setMsg(""); }} placeholder="Enter code" autoComplete="off" spellCheck={false} />
@@ -67,7 +65,7 @@ export default function CouponBox({ subtotal, tab = 0 }: { subtotal: number; tab
                   <b>{o.code}</b>
                   <small>{describe(o)}</small>
                 </div>
-                <button type="button" tabIndex={tab} onClick={() => submit(o.code)}>Apply</button>
+                <button type="button" tabIndex={tab} onClick={() => void submit(o.code)}>Apply</button>
               </li>
             ))}
           </ul>
