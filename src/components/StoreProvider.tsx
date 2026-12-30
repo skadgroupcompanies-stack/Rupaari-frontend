@@ -80,13 +80,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!API_LIVE || !loaded) return;
     const syncWish = async () => {
       if (!getSession()) return;
-      const r = await api<{ product_slug: string }[]>("/me/wishlist");
+      const r = await api<{ product_slug: string }[]>("/me/wishlist", { scope: "shop" });
       if (!r.ok) return;
       const serverSlugs = r.data.map((x) => x.product_slug).filter(Boolean);
       const localSlugs = read<string[]>(WISH_KEY, []);
       for (const s of localSlugs) {
         if (!serverSlugs.includes(s)) {
-          await api("/me/wishlist", { method: "POST", body: { product_slug: s } });
+          await api("/me/wishlist", { method: "POST", body: { product_slug: s }, scope: "shop" });
           serverSlugs.push(s);
         }
       }
@@ -133,8 +133,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const exists = cur.includes(id);
       if (API_LIVE && getSession()) {
         void (exists
-          ? api(`/me/wishlist/${encodeURIComponent(id)}`, { method: "DELETE" })
-          : api("/me/wishlist", { method: "POST", body: { product_slug: id } }));
+          ? api(`/me/wishlist/${encodeURIComponent(id)}`, { method: "DELETE", scope: "shop" })
+          : api("/me/wishlist", { method: "POST", body: { product_slug: id }, scope: "shop" }));
       }
       return exists ? cur.filter((x) => x !== id) : [...cur, id];
     });

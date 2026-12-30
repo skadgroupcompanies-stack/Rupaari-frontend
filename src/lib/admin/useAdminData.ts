@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_LIVE, AUTH_EXPIRED, api } from "@/lib/api";
+import { ADMIN_AUTH_EXPIRED, API_LIVE, api, clearTokens } from "@/lib/api";
 import { loadOrders, orderEvent, saveOrders } from "@/lib/orders";
 import { loadLive, pushCollection, pushProduct, removeCollection, removeProduct } from "./apiAdmin";
 import {
@@ -50,7 +50,10 @@ export const readSession = (): AdminSession | null => {
   }
 };
 export const writeSession = (s: AdminSession | null) => {
-  if (!s && API_LIVE) void api("/auth/logout", { method: "POST", body: {}, retry: false });
+  if (!s && API_LIVE) {
+    void api("/auth/logout", { method: "POST", body: {}, retry: false, scope: "admin" });
+    clearTokens("admin");
+  }
   try {
     if (s) localStorage.setItem(P + "session", JSON.stringify(s));
     else localStorage.removeItem(P + "session");
@@ -179,10 +182,11 @@ async function refreshLive() {
 export const refreshAdminLive = refreshLive;
 /** If the sign-in cookie is gone or belongs to a customer, drop the saved admin session so the login page shows. */
 async function checkLogin() {
-  const r = await api<{ role: string | null }>("/me/");
+  const r = await api<{ role: string | null }>("/me/", { scope: "admin" });
   // A slow or sleeping server (network error, 5xx) is not a reason to sign anyone out: only a clear "not signed in" is.
   if (!r.ok && r.error.status !== 401 && r.error.status !== 403) return true;
   if (!r.ok || !r.data.role) {
+    clearTokens("admin");
     try {
       localStorage.removeItem(P + "session");
     } catch {
@@ -363,6 +367,7 @@ export function useAdminData() {
     // Any request the server refuses as "not signed in" (and could not renew) sends the admin to the login page.
     const expired = () => {
       if (!API_LIVE) return;
+      clearTokens("admin");
       try {
         localStorage.removeItem(P + "session");
       } catch {
@@ -370,14 +375,14 @@ export function useAdminData() {
       }
       window.dispatchEvent(new Event(ADMIN_EVENT));
     };
-    window.addEventListener(AUTH_EXPIRED, expired);
+    window.addEventListener(ADMIN_AUTH_EXPIRED, expired);
     window.addEventListener(ADMIN_EVENT, read);
     window.addEventListener(orderEvent, read);
     window.addEventListener("storage", read);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
     return () => {
-      window.removeEventListener(AUTH_EXPIRED, expired);
+      window.removeEventListener(ADMIN_AUTH_EXPIRED, expired);
       window.removeEventListener(ADMIN_EVENT, read);
       window.removeEventListener(orderEvent, read);
       window.removeEventListener("storage", read);

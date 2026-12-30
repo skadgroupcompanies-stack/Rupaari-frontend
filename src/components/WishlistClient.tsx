@@ -7,12 +7,14 @@ import { getProduct, hasSizes, money, weaveShort, categoryLabel, type Product } 
 import { Icon } from "./Icon";
 import Media from "./Media";
 import { useStore } from "./StoreProvider";
+import { useSession } from "./useSession";
 
 type Status = { kind: "added" } | { kind: "removed"; id: string } | null;
 
 /** Wishlist page: heading, status bar (Added to bag / Removed + Undo), saved products, empty state. */
 export default function WishlistClient() {
   const { wish, toggleWish, add, openBag } = useStore();
+  const { user, ready: sessionReady } = useSession();
   const [status, setStatus] = useState<Status>(null);
   const timer = useRef<number | undefined>(undefined);
   const items = wish.map((id) => getProduct(id)).filter((p): p is Product => Boolean(p));
@@ -39,9 +41,11 @@ export default function WishlistClient() {
             Continue shopping <Icon name="arrow-right" /> All Sarees
           </Link>
         </div>
-        <p className="wl-guest">
-          <Link href="/login?next=/wishlist">Sign in</Link> to keep your favourites across devices.
-        </p>
+        {sessionReady && !user && (
+          <p className="wl-guest">
+            <Link href="/login?next=/wishlist">Sign in</Link> to keep your favourites across devices.
+          </p>
+        )}
       </header>
 
       <div className="wl-status-wrap" role="status" aria-live="polite">

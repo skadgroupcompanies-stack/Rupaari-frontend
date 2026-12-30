@@ -27,7 +27,7 @@ interface ApiOrder {
 }
 
 const STAGE: Record<string, number> = {
-  pending_payment: 0, confirmed: 0, packed: 1, shipped: 2, out_for_delivery: 3, delivered: 4, closed: 4, return_requested: 4, return_approved: 4, return_rejected: 4,
+  pending_payment: 0, confirmed: 0, packed: 1, shipped: 2, out_for_delivery: 3, delivery_failed: 3, rto: 3, delivered: 4, closed: 4, return_requested: 4, return_approved: 4, return_rejected: 4,
 };
 
 const RET_STATUS: Record<string, ReturnStatus> = {

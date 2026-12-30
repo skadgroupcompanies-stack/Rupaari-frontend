@@ -47,46 +47,64 @@ function messageFrom(body: unknown, fallback: string): string {
  * The backend sets httpOnly cookies when someone signs in. Browsers often refuse those between two different sites
  * (the shop on rupaari.com and the server on onrender.com), so the tokens it also returns are kept and sent as an
  * "Authorization" header. Either way of signing in works; the header is what makes it reliable. */
+export type AuthScope = "shop" | "admin";
 const TOKENS = "rupaari.tokens";
+const ADMIN_TOKENS = "rupaari.admin.tokens";
+const tokenKey = (admin: boolean) => (admin ? ADMIN_TOKENS : TOKENS);
+const isAdminScope = (path: string, scope?: AuthScope) => {
+  if (scope) return scope === "admin";
+  if (path.startsWith("/admin")) return true;
+  return typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
+};
 interface Tokens { access: string; refresh: string }
-function readTokens(): Tokens | null {
+function readTokens(admin = false): Tokens | null {
   try {
-    const t = JSON.parse(localStorage.getItem(TOKENS) || "null") as Tokens | null;
+    const t = JSON.parse(localStorage.getItem(tokenKey(admin)) || "null") as Tokens | null;
     return t && t.access ? t : null;
   } catch {
     return null;
   }
 }
-function saveTokens(t: Tokens | null) {
+function saveTokens(t: Tokens | null, admin = false) {
   try {
-    if (t) localStorage.setItem(TOKENS, JSON.stringify(t));
-    else localStorage.removeItem(TOKENS);
+    const key = tokenKey(admin);
+    if (t) localStorage.setItem(key, JSON.stringify(t));
+    else localStorage.removeItem(key);
   } catch {
     /* private mode: the cookie still works where the browser allows it */
   }
 }
-/** Fired when a request is refused because nobody is signed in and the sign-in could not be renewed. */
+/** Clears stored tokens for a scope without hitting /auth/logout. */
+export const clearTokens = (scope: AuthScope = "shop") => saveTokens(null, scope === "admin");
+/** Fired when a storefront or admin request is refused because nobody is signed in and the sign-in could not be renewed. */
 export const AUTH_EXPIRED = "rupaari:auth-expired";
+export const ADMIN_AUTH_EXPIRED = "rupaari:admin-auth-expired";
 const SIGN_IN_PATHS = new Set(["/auth/login", "/auth/register", "/auth/otp/verify", "/auth/google"]);
 
-let refreshing: Promise<boolean> | null = null;
-/** Trades the refresh token for a new access token. Several callers share one request. */
-function refresh(): Promise<boolean> {
-  refreshing ??= fetch(`${V1}/auth/token/refresh`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh: readTokens()?.refresh }) })
+const refreshing: Record<AuthScope, Promise<boolean> | null> = { shop: null, admin: null };
+/** Trades the refresh token for a new access token. Several callers in the same scope share one request. */
+function refresh(admin = false): Promise<boolean> {
+  const scope: AuthScope = admin ? "admin" : "shop";
+  refreshing[scope] ??= fetch(`${V1}/auth/token/refresh`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh: readTokens(admin)?.refresh }),
+  })
     .then(async (r) => {
       if (!r.ok) {
-        saveTokens(null);
+        saveTokens(null, admin);
         return false;
       }
       const j = (await r.json().catch(() => null)) as Partial<Tokens> | null;
-      if (j?.access) saveTokens({ access: j.access, refresh: j.refresh ?? readTokens()?.refresh ?? "" });
+      if (j?.access) saveTokens({ access: j.access, refresh: j.refresh ?? readTokens(admin)?.refresh ?? "" }, admin);
       return true;
     })
     .catch(() => false)
     .finally(() => {
-      refreshing = null;
+      refreshing[scope] = null;
     });
-  return refreshing;
+  return refreshing[scope]!;
 }
 
 interface Opts {
@@ -95,15 +113,18 @@ interface Opts {
   headers?: Record<string, string>;
   /** set false for sign-in style calls that must not trigger a token refresh on 401 */
   retry?: boolean;
+  /** separates storefront ("shop") and back-office ("admin") JWT storage so signing into one never logs out the other */
+  scope?: AuthScope;
 }
 
 /** Calls /api/v1{path}. Never throws: network and server problems come back as { ok: false }. */
 export async function api<T>(path: string, opts: Opts = {}): Promise<ApiResult<T>> {
   if (!API_LIVE) return { ok: false, error: { status: 0, code: "not_configured", message: "The store server isn't connected yet." } };
-  const { method = "GET", body, headers = {}, retry = true } = opts;
-  const outBody = path === "/auth/logout" && readTokens() ? { refresh: readTokens()!.refresh } : body;
+  const { method = "GET", body, headers = {}, retry = true, scope } = opts;
+  const admin = isAdminScope(path, scope);
+  const outBody = path === "/auth/logout" && readTokens(admin) ? { refresh: readTokens(admin)!.refresh } : body;
   const send = () => {
-    const tk = readTokens();
+    const tk = readTokens(admin);
     return fetch(`${V1}${path}`, {
       method,
       credentials: "include",
@@ -114,9 +135,9 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<ApiResult<T
   };
   try {
     let res = await send();
-    if (res.status === 401 && retry && (await refresh())) res = await send();
-    // Still not signed in after trying to renew: tell the app (the admin panel then shows its login page).
-    if (res.status === 401 && retry && typeof window !== "undefined") window.dispatchEvent(new Event(AUTH_EXPIRED));
+    if (res.status === 401 && retry && (await refresh(admin))) res = await send();
+    // Still not signed in after trying to renew: tell the app (only within the matching scope).
+    if (res.status === 401 && retry && typeof window !== "undefined") window.dispatchEvent(new Event(admin ? ADMIN_AUTH_EXPIRED : AUTH_EXPIRED));
     const text = await res.text();
     let json: unknown = null;
     try {
@@ -126,8 +147,8 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<ApiResult<T
     }
     if (res.ok) {
       const j = json as Partial<Tokens> | null;
-      if (SIGN_IN_PATHS.has(path) && j?.access && j.refresh) saveTokens({ access: j.access, refresh: j.refresh });
-      if (path === "/auth/logout") saveTokens(null);
+      if (SIGN_IN_PATHS.has(path) && j?.access && j.refresh) saveTokens({ access: j.access, refresh: j.refresh }, admin);
+      if (path === "/auth/logout") saveTokens(null, admin);
       return { ok: true, data: json as T };
     }
     if (res.status === 401) return { ok: false, error: { status: 401, code: "not_authenticated", message: "Please sign in to continue.", details: json } };

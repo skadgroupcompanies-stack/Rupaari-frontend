@@ -2,7 +2,7 @@
 // (email + emailed code + password; older mobile-number accounts can still sign in; the backend keeps the login in httpOnly cookies).
 // Without it, the old browser-only demo accounts are used.
 // NOTE: demo passwords are hashed with SHA-256 only so they are never stored as plain text in the demo.
-import { API_LIVE, api } from "./api";
+import { API_LIVE, AUTH_EXPIRED, api, clearTokens } from "./api";
 import { DEMO, sendCode } from "./checkout";
 import { emptyIdent, type Ident } from "./identity";
 
@@ -74,7 +74,7 @@ export const authIdent = (): Ident => emptyIdent();
 /** Asks the backend to send a 6-digit code. Used by sign-up and password reset. */
 export async function sendOtp(id: string): Promise<{ ok: boolean; message?: string }> {
   if (!API_LIVE) return sendCode(id);
-  const r = await api<{ status: string }>("/auth/otp/request", { method: "POST", body: idBody(id), retry: false });
+  const r = await api<{ status: string }>("/auth/otp/request", { method: "POST", body: idBody(id), retry: false, scope: "shop" });
   return r.ok ? { ok: true } : { ok: false, message: r.error.message };
 }
 
@@ -84,14 +84,16 @@ async function syncSession() {
   if (synced || !API_LIVE || typeof window === "undefined") return;
   synced = true;
   if (!getSession()) return;
-  const r = await api<ApiUser>("/me/");
+  const r = await api<ApiUser>("/me/", { scope: "shop" });
   if (r.ok && r.data.role) {
-    signOutLocal(); // the cookie belongs to a back-office account, which is not a shop login
+    clearTokens("shop");
+    signOutLocal(); // the token belongs to a back-office account, which is not a shop login
   } else if (r.ok) {
     const u = toUser(r.data, getSession()?.id);
     const remembered = !!localStorage.getItem(SESSION);
     setSession(u, remembered);
   } else if (r.error.status === 401 || r.error.status === 403) {
+    clearTokens("shop");
     signOutLocal();
   }
 }
@@ -126,17 +128,24 @@ function signOutLocal() {
   window.dispatchEvent(new Event(SESSION_EVENT));
 }
 export function signOut() {
-  if (API_LIVE) void api("/auth/logout", { method: "POST", body: {}, retry: false });
+  if (API_LIVE) void api("/auth/logout", { method: "POST", body: {}, retry: false, scope: "shop" });
+  clearTokens("shop");
   signOutLocal();
 }
-if (typeof window !== "undefined") void syncSession();
+if (typeof window !== "undefined") {
+  void syncSession();
+  window.addEventListener(AUTH_EXPIRED, () => {
+    clearTokens("shop");
+    signOutLocal();
+  });
+}
 
 /** Demo only. With the backend, the server says "already exists" when the account is created. */
 export const idTaken = (id: string) => !API_LIVE && readUsers().some((u) => u.id === id);
 
 export async function signIn(id: string, password: string, remember: boolean): Promise<{ ok: boolean; message?: string }> {
   if (API_LIVE) {
-    const r = await api<{ user: ApiUser }>("/auth/login", { method: "POST", body: { ...idBody(id), password }, retry: false });
+    const r = await api<{ user: ApiUser }>("/auth/login", { method: "POST", body: { ...idBody(id), password }, retry: false, scope: "shop" });
     if (!r.ok) return { ok: false, message: r.error.status === 401 || r.error.status === 400 ? `${isEmailId(id) ? "Email" : "Mobile number"} or password is incorrect.` : r.error.message };
     setSession(toUser(r.data.user, id), remember);
     return { ok: true };
@@ -154,7 +163,7 @@ export async function signIn(id: string, password: string, remember: boolean): P
 export async function createAccount(name: string, id: string, password: string, otp = "", phone = ""): Promise<{ ok: boolean; message?: string }> {
   if (API_LIVE) {
     if (!isEmailId(id)) return { ok: false, message: "Please sign up with your email address." };
-    const r = await api<{ user: ApiUser }>("/auth/register", { method: "POST", body: { email: id, otp, full_name: name, password, ...(phone ? { phone } : {}) }, retry: false });
+    const r = await api<{ user: ApiUser }>("/auth/register", { method: "POST", body: { email: id, otp, full_name: name, password, ...(phone ? { phone } : {}) }, retry: false, scope: "shop" });
     if (!r.ok) return { ok: false, message: r.error.message };
     if (phone) {
       try {
@@ -228,7 +237,7 @@ export async function updateProfile(id: string, name: string, profile: Profile):
     if (id.includes("@") && profile.altContact !== undefined) {
       body.phone = profile.altContact.trim() || null;
     }
-    const r = await api<ApiUser>("/me/", { method: "PATCH", body });
+    const r = await api<ApiUser>("/me/", { method: "PATCH", body, scope: "shop" });
     if (!r.ok) return { ok: false, message: r.error.message };
     try {
       localStorage.setItem(PROFILE_KEY(id), JSON.stringify(profile));

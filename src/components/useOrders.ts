@@ -17,6 +17,7 @@ export function useOrders(guard = true) {
   const path = usePathname();
   const [all, setAll] = useState<Order[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [syncedUser, setSyncedUser] = useState<string | null>(null);
 
   useEffect(() => {
     const read = () => setAll(loadOrders());
@@ -32,12 +33,21 @@ export function useOrders(guard = true) {
 
   // With the backend, the account's orders come from the database; they replace this account's saved copies.
   useEffect(() => {
-    if (!API_LIVE || !user) return;
+    if (!API_LIVE || !user) {
+      setSyncedUser(null);
+      return;
+    }
     let off = false;
-    void fetchMyOrders(user.id).then((r) => {
-      if (off || !r.ok) return;
-      saveOrders([...r.data, ...loadOrders().filter((o) => o.userId !== user.id)]);
-    });
+    void fetchMyOrders(user.id)
+      .then((r) => {
+        if (off || !r.ok) return;
+        const merged = [...r.data, ...loadOrders().filter((o) => o.userId !== user.id)];
+        saveOrders(merged);
+        setAll(merged);
+      })
+      .finally(() => {
+        if (!off) setSyncedUser(user.id);
+      });
     return () => {
       off = true;
     };
@@ -60,5 +70,6 @@ export function useOrders(guard = true) {
   }, []);
   const add = useCallback((o: Order) => saveOrders([o, ...loadOrders()]), []);
 
-  return { orders, ready: loaded && sessionReady && (!guard || Boolean(user)), update, add };
+  const serverDone = !API_LIVE || !user || syncedUser === user.id;
+  return { orders, ready: loaded && sessionReady && serverDone && (!guard || Boolean(user)), update, add };
 }

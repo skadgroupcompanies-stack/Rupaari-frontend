@@ -41,14 +41,14 @@ function Login() {
     if (API_LIVE) {
       if (!pw) return setErr("Enter your password.");
       setBusy(true);
-      const r = await api<{ user: { full_name: string; email: string | null; role: Role | null } }>("/auth/login", { method: "POST", body: { email: email.trim(), password: pw, role }, retry: false });
+      const r = await api<{ user: { full_name: string; email: string | null; role: Role | null } }>("/auth/login", { method: "POST", body: { email: email.trim(), password: pw, role }, retry: false, scope: "admin" });
       setBusy(false);
       if (!r.ok) {
         const wrongRole = /selected role/i.test(JSON.stringify(r.error.details ?? ""));
         return setErr(wrongRole ? `This account does not have the ${NAMES[role]} role. Pick your own Staff Role.` : r.error.status === 401 ? "Email or password is incorrect." : r.error.message);
       }
       if (!r.data.user.role) {
-        void api("/auth/logout", { method: "POST", body: {}, retry: false });
+        void api("/auth/logout", { method: "POST", body: {}, retry: false, scope: "admin" });
         return setErr("This account does not have back-office access.");
       }
       writeSession({ role: r.data.user.role, name: r.data.user.full_name || NAMES[r.data.user.role], email: r.data.user.email || email.trim() });
