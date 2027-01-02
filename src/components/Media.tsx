@@ -19,6 +19,8 @@ interface Props {
   className?: string;
   /** "contain" shows the whole photo; "cover" fills the box and trims the edges. Left empty: tall photos are contained, others cover. */
   fit?: "cover" | "contain";
+  /** Render image at its natural aspect ratio (w-full h-auto) with no side bars or cropping. */
+  natural?: boolean;
 }
 
 /**
@@ -26,7 +28,7 @@ interface Props {
  * If a video or photo file is missing or fails to load, it falls back automatically
  * (video, then poster photo, then woven art) so a missing file never shows a broken image.
  */
-export default function Media({ tone = "wine", image: imageProp, video: videoProp, poster: posterProp, alt: altProp, sizes = "100vw", priority = false, className = "", fit }: Props) {
+export default function Media({ tone = "wine", image: imageProp, video: videoProp, poster: posterProp, alt: altProp, sizes = "100vw", priority = false, className = "", fit, natural = false }: Props) {
   // Picks up replacements made in the admin (Site content); otherwise the built-in files are used.
   const { image, video, poster, alt = "" } = useSlot({ image: imageProp, video: videoProp, poster: posterProp, alt: altProp });
   const [failedVideo, setFailedVideo] = useState<string | null>(null);
@@ -45,6 +47,14 @@ export default function Media({ tone = "wine", image: imageProp, video: videoPro
   }
   const src = image ?? (video ? poster : undefined);
   if (src && failedSrc !== src) {
+    if (natural) {
+      return (
+        <div className={boxClass}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt={alt} className="block h-auto w-full" onError={() => setFailedSrc(src)} />
+        </div>
+      );
+    }
     const contain = fit ? fit === "contain" : tallSrc === src;
     return (
       <div className={boxClass}>

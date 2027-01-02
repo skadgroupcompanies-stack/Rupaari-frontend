@@ -39,7 +39,7 @@ export default function HomePage() {
                   <Link href={`/collections/${c.slug}`} className="cat2-card group">
                     <div className="cat2-frame">
                       <div className="cat2-img zoom">
-                        <Media tone={c.tone} className="h-full w-full" sizes="(min-width: 768px) 30vw, 100vw" {...images.collections[c.slug]} />
+                        <Media natural tone={c.tone} className="w-full" sizes="(min-width: 768px) 30vw, 100vw" {...images.collections[c.slug]} />
                       </div>
                     </div>
                     <div className="cat2-meta">
