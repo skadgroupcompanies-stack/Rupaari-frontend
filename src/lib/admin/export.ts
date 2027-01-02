@@ -28,6 +28,14 @@ export const downloadXls = (name: string, rows: unknown[][]) =>
 export const printHtml = (title: string, body: string) => {
   const w = window.open("", "_blank", "width=860,height=960");
   if (!w) return false;
+  const isFullDoc = /^\s*(<!doctype|<html)/i.test(body);
+  if (isFullDoc) {
+    w.document.write(body);
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 250);
+    return true;
+  }
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
 *{box-sizing:border-box}
 body{font:14px/1.55 "Montserrat",system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c1a1a;margin:0;background:#efe9de;-webkit-print-color-adjust:exact;print-color-adjust:exact}

@@ -1,5 +1,7 @@
 import type { Tone } from "./content";
 
+import { API_LIVE, API_ORIGIN, mediaUrl } from "./api";
+
 export interface Article {
   slug: string;
   title: string;
@@ -9,6 +11,7 @@ export interface Article {
   tone: Tone;
   intro: string;
   body: string[];
+  coverImage?: string;
 }
 
 export const articles: Article[] = [
@@ -73,3 +76,58 @@ export const articles: Article[] = [
 
 export const findArticle = (slug: string) => articles.find((a) => a.slug === slug);
 export const niceDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+interface ApiJournalItem {
+  slug: string;
+  title: string;
+  author?: string;
+  published_date?: string;
+  reading_time_minutes?: number;
+  excerpt?: string;
+  body?: string;
+  cover_image?: string | null;
+}
+
+const stripTags = (html: string) =>
+  html
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .split(/\n{2,}/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const mapJournal = (p: ApiJournalItem): Article => ({
+  slug: p.slug,
+  title: p.title,
+  kicker: p.author || "Journal",
+  date: p.published_date || "2026-11-01",
+  read: `${p.reading_time_minutes || 3} min read`,
+  tone: "wine",
+  intro: p.excerpt || "",
+  body: p.body ? stripTags(p.body) : [],
+  coverImage: mediaUrl(p.cover_image),
+});
+
+export async function fetchLiveArticles(): Promise<Article[]> {
+  if (!API_LIVE) return articles;
+  try {
+    const r = await fetch(`${API_ORIGIN}/api/v1/content/journal`, { next: { revalidate: 60 } });
+    if (!r.ok) return articles;
+    const data = (await r.json()) as ApiJournalItem[];
+    return Array.isArray(data) && data.length > 0 ? data.map(mapJournal) : articles;
+  } catch {
+    return articles;
+  }
+}
+
+export async function fetchLiveArticle(slug: string): Promise<Article | undefined> {
+  if (API_LIVE) {
+    try {
+      const r = await fetch(`${API_ORIGIN}/api/v1/content/journal/${encodeURIComponent(slug)}`, { next: { revalidate: 60 } });
+      if (r.ok) return mapJournal((await r.json()) as ApiJournalItem);
+    } catch {
+      /* fallback below */
+    }
+  }
+  return findArticle(slug);
+}

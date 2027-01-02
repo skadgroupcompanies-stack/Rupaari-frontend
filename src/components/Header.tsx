@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { API_LIVE, api } from "@/lib/api";
 import { images } from "@/lib/images";
 import { useCatalog } from "@/lib/catalog";
-import { categoryLabel, money, weaveLabel } from "@/lib/products";
+import { categoryLabel, money, weaveLabel, type Product } from "@/lib/products";
 import { nav, isAuthPath } from "@/lib/site";
 import { Icon } from "./Icon";
 import Media from "./Media";
@@ -140,13 +141,50 @@ export default function Header() {
   );
 
   const catalog = useCatalog();
+  const [serverHits, setServerHits] = useState<{ id: string; name: string; category: Product["category"]; price: number }[] | null>(null);
+  const [suggests, setSuggests] = useState<string[]>([]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!API_LIVE || !search || q.length < 2) {
+      setServerHits(null);
+      setSuggests([]);
+      return;
+    }
+    let off = false;
+    const t = setTimeout(() => {
+      void Promise.all([
+        api<{ results: { slug: string; title: string; product_type: string; min_price_paise?: number }[] }>(`/search/?q=${encodeURIComponent(q)}`),
+        api<{ suggestions: string[] }>(`/search/suggest?q=${encodeURIComponent(q)}`),
+      ]).then(([sr, sg]) => {
+        if (off) return;
+        if (sr.ok) {
+          setServerHits(
+            sr.data.results.slice(0, 6).map((x) => {
+              const local = catalog.find((p) => p.id === x.slug);
+              return local
+                ? { id: local.id, name: local.name, category: local.category, price: local.price }
+                : { id: x.slug, name: x.title, category: (x.product_type === "kurti" ? "kurtis" : "sarees") as Product["category"], price: Math.round((x.min_price_paise ?? 0) / 100) };
+            }),
+          );
+        }
+        if (sg.ok) setSuggests(sg.data.suggestions.slice(0, 5));
+      });
+    }, 220);
+    return () => {
+      off = true;
+      clearTimeout(t);
+    };
+  }, [query, search, catalog]);
+
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
+    if (serverHits !== null) return serverHits;
     return catalog
       .filter((p) => `${p.name} ${weaveLabel(p.weave) ?? ""} ${categoryLabel(p.category)} ${p.fabric}`.toLowerCase().includes(q))
       .slice(0, 6);
-  }, [query, catalog]);
+  }, [query, catalog, serverHits]);
 
   const logo = <Logo />;
 
@@ -379,22 +417,35 @@ export default function Header() {
                   ))}
                 </ul>
               </div>
-            ) : results.length === 0 ? (
-              <p className="mt-5 text-ink/75">No matches for “{query}”. Try a weave such as Kanjivaram or Mysore.</p>
             ) : (
-              <ul className="m-0 mt-3 list-none p-0">
-                {results.map((p) => (
-                  <li key={p.id}>
-                    <Link href={`/product/${p.id}`} className="flex items-center justify-between gap-4 border-b border-gold/25 py-3 hover:text-burgundy">
-                      <span>
-                        <span className="block font-display text-[1rem] uppercase text-wine">{p.name}</span>
-                        <span className="text-[13px] text-ink/65">{categoryLabel(p.category)}</span>
-                      </span>
-                      <span className="text-[15px]">{money(p.price)}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              <>
+                {suggests.length > 0 && (
+                  <ul className="m-0 mt-3 flex list-none flex-wrap gap-2 p-0">
+                    {suggests.map((s) => (
+                      <li key={s}>
+                        <button type="button" className="chip" onClick={() => setQuery(s)}>{s}</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {results.length === 0 ? (
+                  <p className="mt-5 text-ink/75">No matches for “{query}”. Try a weave such as Kanjivaram or Mysore.</p>
+                ) : (
+                  <ul className="m-0 mt-3 list-none p-0">
+                    {results.map((p) => (
+                      <li key={p.id}>
+                        <Link href={`/product/${p.id}`} className="flex items-center justify-between gap-4 border-b border-gold/25 py-3 hover:text-burgundy">
+                          <span>
+                            <span className="block font-display text-[1rem] uppercase text-wine">{p.name}</span>
+                            <span className="text-[13px] text-ink/65">{categoryLabel(p.category)}</span>
+                          </span>
+                          <span className="text-[15px]">{money(p.price)}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
             )}
           </div>
         </div>

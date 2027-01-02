@@ -4,21 +4,25 @@ import { notFound } from "next/navigation";
 import InfoPage from "@/components/InfoPage";
 import JsonLd from "@/components/JsonLd";
 import { abs } from "@/lib/seo";
-import { articles, findArticle, niceDate } from "@/lib/journal";
+import { articles, fetchLiveArticle, fetchLiveArticles, niceDate } from "@/lib/journal";
+
+export const revalidate = 60;
 
 export function generateStaticParams() {
   return articles.map((a) => ({ slug: a.slug }));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const a = findArticle((await params).slug);
+  const a = await fetchLiveArticle((await params).slug);
   return a ? { title: a.title, description: a.intro } : {};
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
-  const a = findArticle((await params).slug);
+  const slug = (await params).slug;
+  const a = await fetchLiveArticle(slug);
   if (!a) notFound();
-  const others = articles.filter((x) => x.slug !== a.slug).slice(0, 2);
+  const list = await fetchLiveArticles();
+  const others = list.filter((x) => x.slug !== a.slug).slice(0, 2);
   return (
     <InfoPage eyebrow={a.kicker} title={a.title} intro={a.intro}>
       <JsonLd data={{ "@context": "https://schema.org", "@type": "Article", headline: a.title, description: a.intro, datePublished: a.date, author: { "@type": "Organization", name: "RUPAARI" }, mainEntityOfPage: abs(`/journal/${a.slug}`) }} />

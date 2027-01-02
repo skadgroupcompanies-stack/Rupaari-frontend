@@ -5,6 +5,7 @@ import { Icon } from "./Icon";
 import { useStore } from "./StoreProvider";
 import SizeGuide from "./SizeGuide";
 import WishlistButton from "./WishlistButton";
+import { API_LIVE, api } from "@/lib/api";
 import { money } from "@/lib/products";
 import type { ShopInfo } from "@/lib/catalog";
 import type { ProductColour } from "@/lib/products";
@@ -35,9 +36,21 @@ export default function ProductBuy({ id, name, sizes, inStock = true, shop, colo
       else { await navigator.clipboard.writeText(url); setShared(true); setTimeout(() => setShared(false), 2000); }
     } catch { /* cancelled */ }
   };
-  const check = () => {
-    if (!/^\d{6}$/.test(pin.trim())) return setPinMsg({ ok: false, text: "Enter a valid 6-digit pincode." });
-    setPinMsg({ ok: true, text: `Delivery to ${pin.trim()} usually takes ${shop.indiaEta}. Shipping ${money(shop.indiaRate)}${shop.freeShipFrom ? `, free above ${money(shop.freeShipFrom)}` : ""}.` });
+  const check = async () => {
+    const cleaned = pin.trim();
+    if (!/^\d{6}$/.test(cleaned)) return setPinMsg({ ok: false, text: "Enter a valid 6-digit pincode." });
+    if (API_LIVE) {
+      const r = await api<{ serviceable: boolean; cod_available: boolean; estimated_delivery_from?: string; estimated_delivery_to?: string; message?: string }>(`/delivery/check?pincode=${encodeURIComponent(cleaned)}&product=${encodeURIComponent(id)}`);
+      if (r.ok) {
+        if (!r.data.serviceable) {
+          return setPinMsg({ ok: false, text: r.data.message || `Sorry, delivery is not available to ${cleaned} yet.` });
+        }
+        const eta = r.data.estimated_delivery_from && r.data.estimated_delivery_to ? `${r.data.estimated_delivery_from} – ${r.data.estimated_delivery_to}` : shop.indiaEta;
+        const codTxt = r.data.cod_available && shop.codEnabled ? " · COD available" : " · Prepaid only";
+        return setPinMsg({ ok: true, text: `Delivery to ${cleaned}: ${eta}. Shipping ${money(shop.indiaRate)}${shop.freeShipFrom ? `, free above ${money(shop.freeShipFrom)}` : ""}${codTxt}.` });
+      }
+    }
+    setPinMsg({ ok: true, text: `Delivery to ${cleaned} usually takes ${shop.indiaEta}. Shipping ${money(shop.indiaRate)}${shop.freeShipFrom ? `, free above ${money(shop.freeShipFrom)}` : ""}.` });
   };
 
   const col = colour || undefined;
@@ -101,7 +114,7 @@ export default function ProductBuy({ id, name, sizes, inStock = true, shop, colo
         <div className="pv-pin-f">
           <Icon name="location" className="!h-[18px] !w-[18px]" />
           <input id="pv-pin" inputMode="numeric" maxLength={6} placeholder="Enter 6-digit pincode" value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, "")); setPinMsg(null); }} onKeyDown={(e) => e.key === "Enter" && check()} />
-          <button type="button" onClick={check}>Check</button>
+          <button type="button" onClick={() => void check()}>Check</button>
         </div>
         {pinMsg && <p className={`pv-pin-m ${pinMsg.ok ? "" : "is-bad"}`} role="status">{pinMsg.text}</p>}
       </div>

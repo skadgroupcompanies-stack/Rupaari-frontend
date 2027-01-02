@@ -15,6 +15,13 @@ import { useSession } from "./useSession";
 
 const blank: Address = { name: "", line1: "", area: "", pin: "", city: "", state: "", country: "India", phone: "" };
 type Msg = { ok: boolean; text: string } | null;
+interface SessionRow {
+  id: string;
+  ip_address: string | null;
+  user_agent: string;
+  last_activity: string;
+  is_active: boolean;
+}
 
 function Note({ m }: { m: Msg }) {
   return m ? <p className={m.ok ? "pf-ok" : "tk-err"} role={m.ok ? "status" : "alert"}>{m.text}</p> : null;
@@ -36,6 +43,12 @@ export default function ProfileForm() {
   const [nw, setNw] = useState("");
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sessions, setSessions] = useState<SessionRow[]>([]);
+  const [m4, setM4] = useState<Msg>(null);
+  const [delReason, setDelReason] = useState("");
+  const [delAsk, setDelAsk] = useState(false);
+  const [delBusy, setDelBusy] = useState(false);
+  const [m5, setM5] = useState<Msg>(null);
 
   useEffect(() => {
     if (ready && !user) router.replace("/login?next=/account/profile");
@@ -59,6 +72,9 @@ export default function ProfileForm() {
       void fetchAddresses(user.id).then((list) => {
         const def = list.find((a) => a.isDefault) ?? list[0];
         if (def) setAddr(def);
+      });
+      void api<SessionRow[]>("/auth/sessions", { scope: "shop" }).then((r) => {
+        if (r.ok && Array.isArray(r.data)) setSessions(r.data);
       });
     }
   }, [user]);
@@ -91,6 +107,36 @@ export default function ProfileForm() {
     setBusy(false);
     setM3(r.ok ? { ok: true, text: "Your password is changed." } : { ok: false, text: r.message ?? "Could not change the password." });
     if (r.ok) { setCur(""); setNw(""); setAgain(""); }
+  };
+
+  const endSession = async (id: string) => {
+    const r = await api(`/auth/sessions/${id}/terminate`, { method: "POST", body: {}, scope: "shop" });
+    if (!r.ok) return setM4({ ok: false, text: r.error.message });
+    setSessions((curList) => curList.filter((s) => s.id !== id));
+    setM4({ ok: true, text: "Session signed out." });
+  };
+
+  const exportData = async () => {
+    const r = await api<Record<string, unknown>>("/me/data-export", { scope: "shop" });
+    if (!r.ok) return setM5({ ok: false, text: r.error.message });
+    const blob = new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "rupaari-my-data.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    setM5({ ok: true, text: "Your data export has been downloaded." });
+  };
+
+  const requestDelete = async () => {
+    setDelBusy(true);
+    const r = await api("/me/delete-request", { method: "POST", body: { reason: delReason.trim() || "Requested by customer" }, scope: "shop" });
+    setDelBusy(false);
+    if (!r.ok) return setM5({ ok: false, text: r.error.message });
+    setDelAsk(false);
+    setDelReason("");
+    setM5({ ok: true, text: "Account deletion request submitted. Our team will process it within 7 days." });
   };
 
   return (
@@ -169,6 +215,54 @@ export default function ProfileForm() {
               <Note m={m3} />
               <button type="submit" className="btn" disabled={busy}>{busy ? "Saving…" : "Change password"}</button>
             </form>
+          )}
+
+          {API_LIVE && (
+            <section className="rp-card pf-card" aria-labelledby="pf-sess-h">
+              <h2 className="rp-h3" id="pf-sess-h">Active sessions</h2>
+              {sessions.length === 0 ? (
+                <p className="rp-hint">No active device sessions recorded yet.</p>
+              ) : (
+                <ul className="m-0 grid list-none gap-3 p-0">
+                  {sessions.map((s) => (
+                    <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/20 pb-2 text-[14px]">
+                      <div>
+                        <p className="font-medium text-wine">{s.user_agent ? s.user_agent.slice(0, 60) : "Browser session"}</p>
+                        <p className="text-[12px] text-ink/65">{s.ip_address || "IP unavailable"} · {new Date(s.last_activity).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</p>
+                      </div>
+                      <button type="button" className="rp-link text-[13px]" onClick={() => void endSession(s.id)}>Sign out</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Note m={m4} />
+            </section>
+          )}
+
+          {API_LIVE && (
+            <section className="rp-card pf-card" aria-labelledby="pf-dpdp-h">
+              <h2 className="rp-h3" id="pf-dpdp-h">Privacy &amp; your data</h2>
+              <p className="rp-hint">Download a copy of your account, orders and addresses, or request account deletion under DPDP.</p>
+              <div className="flex flex-wrap gap-3">
+                <button type="button" className="btn btn-secondary" onClick={() => void exportData()}>Download my data</button>
+                {!delAsk && (
+                  <button type="button" className="rp-link" onClick={() => setDelAsk(true)}>Request account deletion</button>
+                )}
+              </div>
+              {delAsk && (
+                <div className="mt-3 grid gap-3 border-t border-gold/20 pt-3">
+                  <div className="rp-field">
+                    <label htmlFor="pf-del-r">Reason (optional)</label>
+                    <input id="pf-del-r" value={delReason} onChange={(e) => setDelReason(e.target.value)} placeholder="Why would you like to delete your account?" />
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" className="btn" disabled={delBusy} onClick={() => void requestDelete()}>{delBusy ? "Submitting…" : "Confirm deletion request"}</button>
+                    <button type="button" className="rp-link" onClick={() => setDelAsk(false)}>Cancel</button>
+                  </div>
+                </div>
+              )}
+              <Note m={m5} />
+            </section>
           )}
         </div>
       </div>

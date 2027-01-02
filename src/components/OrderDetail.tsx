@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { API_LIVE } from "@/lib/api";
+import { API_LIVE, apiText } from "@/lib/api";
 import { cancelLiveOrder, fetchMyOrders } from "@/lib/liveOrders";
 import { printHtml } from "@/lib/admin/export";
 import { invoiceHtml } from "@/lib/admin/print";
@@ -96,7 +96,19 @@ export default function OrderDetail({ id }: { id: string }) {
           <h1 className="rp-title">Order #{o.id}</h1>
           <p className="od-lead">{placed(o)}</p>
           <div className="od-actions">
-            <button type="button" className="btn btn-secondary" onClick={() => printHtml(`Invoice ${o.id}`, invoiceHtml(o))}>Download invoice</button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={async () => {
+                if (API_LIVE && o.serverId) {
+                  const html = await apiText(`/orders/${o.serverId}/invoice`);
+                  if (html) return printHtml(`Invoice ${o.id}`, html);
+                }
+                printHtml(`Invoice ${o.id}`, invoiceHtml(o));
+              }}
+            >
+              Download invoice
+            </button>
             <Link href={`/account/track?order=${o.id}`} className="btn btn-secondary">Track order</Link>
             {API_LIVE && o.serverId && o.stage === 0 && !o.cancelled && (
               <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void doCancel()}>{busy ? "Cancelling…" : "Cancel order"}</button>

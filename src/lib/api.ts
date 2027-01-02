@@ -172,3 +172,24 @@ export async function apiAll<T>(path: string, pageSize = 100, maxPages = 20): Pr
   }
   return { ok: true, data: out };
 }
+
+/** Fetches an authenticated text/HTML endpoint (such as the GST tax invoice). */
+export async function apiText(path: string, scope: AuthScope = "shop"): Promise<string | null> {
+  if (!API_LIVE) return null;
+  const admin = isAdminScope(path, scope);
+  const send = () => {
+    const tk = readTokens(admin);
+    return fetch(`${V1}${path}`, {
+      credentials: "include",
+      headers: { Accept: "text/html,application/xhtml+xml,*/*", ...(tk ? { Authorization: `Bearer ${tk.access}` } : {}) },
+    });
+  };
+  try {
+    let res = await send();
+    if (res.status === 401 && (await refresh(admin))) res = await send();
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  }
+}

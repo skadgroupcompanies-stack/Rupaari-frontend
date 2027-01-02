@@ -3,17 +3,19 @@ import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import InfoPage from "@/components/InfoPage";
 import Media from "@/components/Media";
-import { articles } from "@/lib/journal";
+import { fetchLiveArticles } from "@/lib/journal";
 
 export const metadata: Metadata = { title: "Journal", description: "Guides, style notes and stories from RUPAARI." };
+export const revalidate = 60;
 
-export default function Page() {
+export default async function Page() {
+  const list = await fetchLiveArticles();
   return (
     <InfoPage eyebrow="Journal" title="Notes from RUPAARI" intro="Guides, style ideas and stories of the craft.">
       <div className="jr-grid">
-        {articles.map((a) => (
+        {list.map((a) => (
           <Link key={a.slug} href={`/journal/${a.slug}`} className="jr-card">
-            <Media tone={a.tone} className="jr-img" />
+            <Media tone={a.tone} image={a.coverImage} className="jr-img" />
             <p className="jr-meta">{a.kicker} · {a.read}</p>
             <h2>{a.title}</h2>
             <p>{a.intro}</p>
