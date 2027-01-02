@@ -66,7 +66,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const known = API_LIVE ? await catalogReady() : true;
       if (cancelled) return;
       const keep = <T,>(list: T[], id: (x: T) => string, ok: (x: T) => boolean) => list.filter((x) => (known ? Boolean(getProduct(id(x))) && ok(x) : ok(x)));
-      setLines(keep(read<Line[]>(BAG_KEY, []), (l) => l.id, (l) => l.qty > 0));
+      const rawLines = keep(read<Line[]>(BAG_KEY, []), (l) => l.id, (l) => l.qty > 0);
+      const mergedLines: Line[] = [];
+      for (const l of rawLines) {
+        const p = getProduct(l.id);
+        const normColour = l.colour?.trim() || p?.details?.colour || p?.colours?.[0]?.name || undefined;
+        const norm: Line = { ...l, ...(normColour ? { colour: normColour } : {}) };
+        const idx = mergedLines.findIndex((x) => lineKey(x) === lineKey(norm));
+        if (idx >= 0) mergedLines[idx] = { ...mergedLines[idx], qty: Math.min(10, mergedLines[idx].qty + norm.qty) };
+        else mergedLines.push(norm);
+      }
+      setLines(mergedLines);
       setWish(keep(read<string[]>(WISH_KEY, []), (id) => id, () => true));
       setLoaded(true);
     })();
@@ -112,11 +122,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const p = getProduct(id);
     if (!p) return;
     if (hasSizes(p) && !size) return; // a kurti needs a size
-    const key = lineKey({ id, size, colour });
+    const normColour = colour?.trim() || p.details?.colour || p.colours?.[0]?.name || undefined;
+    const key = lineKey({ id, size, colour: normColour });
     track("add_to_cart", { currency: "INR", value: p.price * qty, items: [{ item_id: id, item_name: p.name, price: p.price, quantity: qty }] });
     setLines((cur) => {
       if (cur.some((l) => lineKey(l) === key)) return cur.map((l) => (lineKey(l) === key ? { ...l, qty: Math.min(10, l.qty + qty) } : l));
-      return [...cur, { id, qty, ...(size ? { size } : {}), ...(colour ? { colour } : {}) }];
+      return [...cur, { id, qty, ...(size ? { size } : {}), ...(normColour ? { colour: normColour } : {}) }];
     });
     if (openDrawer) setBagOpen(true);
   }, []);

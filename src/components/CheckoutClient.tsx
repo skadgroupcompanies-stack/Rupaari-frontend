@@ -266,7 +266,7 @@ export default function CheckoutClient() {
       <div className="rp-wrap">
         <Crumbs items={[{ label: "Home", href: "/" }, { label: "Bag", href: "/bag" }, { label: "Checkout" }]} />
         <h1 className="rp-title">Checkout</h1>
-        {DEMO && <p className="ck-demo" role="note">Demo checkout: no email or SMS is sent and no payment is taken. Any 6-digit code works.</p>}
+        {!API_LIVE && DEMO && <p className="ck-demo" role="note">Demo checkout: no email or SMS is sent and no payment is taken. Any 6-digit code works.</p>}
 
         <div className="ck-grid">
           <div className="rp-card ck-steps">
