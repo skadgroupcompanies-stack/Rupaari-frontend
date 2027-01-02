@@ -22,7 +22,6 @@ import Media from "./Media";
 import OtpBoxes from "./OtpBoxes";
 import { lineKey, useStore } from "./StoreProvider";
 import { track } from "@/lib/analytics";
-import { currencyCode, fmtInr } from "@/lib/currency";
 import { useOrders } from "./useOrders";
 import { useSession } from "./useSession";
 
@@ -460,7 +459,6 @@ export default function CheckoutClient() {
                 <dd>{shipping === 0 ? "Free" : shipping !== null ? money(shipping) : pin === "unavailable" ? "Unavailable for this address" : "After address entry"}</dd>
               </div>
               {shipping !== null && <div className="rp-bold rp-total"><dt>{payLabel}</dt><dd>{money(total)}</dd></div>}
-              {shipping !== null && currencyCode() !== "INR" && <div><dt>Charged in INR</dt><dd>{fmtInr(total)}</dd></div>}
             </dl>
           </aside>
         </div>

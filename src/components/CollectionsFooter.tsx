@@ -1,6 +1,5 @@
 import Link from "next/link";
 import NewsletterForm from "./NewsletterForm";
-import CurrencySwitch from "./CurrencySwitch";
 import Reveal from "./Reveal";
 import SocialLinks from "./SocialLinks";
 
@@ -43,7 +42,7 @@ export default function CollectionsFooter() {
           <Link href="/privacy">Privacy Policy</Link>
           <Link href="/terms">Terms &amp; Conditions</Link>
         </p>
-        <p className="cf-cur">India · <CurrencySwitch /></p>
+        <p className="cf-cur">India · INR ₹</p>
       </Reveal>
     </footer>
   );
